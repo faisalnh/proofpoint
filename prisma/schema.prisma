@@ -2,10 +2,152 @@
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "sqlite"
+}
+
+enum Role {
+  STAFF
+  MANAGER
+  DIRECTOR
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  MANAGER_REVIEW
+  DIRECTOR_ACK
+  FINALIZED
+}
+
+enum ScoreKind {
+  SELF
+  MANAGER
+}
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String?
+  emailVerified DateTime?
+  image       String?
+  title       String?
+  department  String?
+  passwordHash String?
+  role        Role     @default(STAFF)
+  managerId   String?
+  manager     User?    @relation("UserManager", fields: [managerId], references: [id])
+  reports     User[]   @relation("UserManager")
+  accounts    Account[]
+  sessions    Session[]
+  submissions Submission[] @relation("SubmissionOwner")
+  managedSubmissions Submission[] @relation("SubmissionManager")
+  directedSubmissions Submission[] @relation("SubmissionDirector")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdTemplates RubricTemplate[]
+}
+
+model RubricTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  role        Role
+  version     Int      @default(1)
+  sections    Json
+  isActive    Boolean  @default(true)
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  submissions Submission[]
+}
+
+model Submission {
+  id              String             @id @default(cuid())
+  ownerId         String
+  owner           User               @relation("SubmissionOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  managerId       String?
+  manager         User?              @relation("SubmissionManager", fields: [managerId], references: [id], onDelete: SetNull)
+  directorId      String?
+  director        User?              @relation("SubmissionDirector", fields: [directorId], references: [id], onDelete: SetNull)
+  rubricTemplateId String
+  rubricTemplate  RubricTemplate     @relation(fields: [rubricTemplateId], references: [id], onDelete: Restrict)
+  status          SubmissionStatus   @default(DRAFT)
+  submittedAt     DateTime?
+  reviewedAt      DateTime?
+  finalizedAt     DateTime?
+  scores          Score[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([ownerId])
+  @@index([managerId])
+  @@index([directorId])
+  @@index([rubricTemplateId])
+}
+
+model Score {
+  id             String        @id @default(cuid())
+  submissionId   String
+  submission     Submission    @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  kind           ScoreKind     @default(SELF)
+  sectionTitle   String
+  indicatorCode  String
+  indicatorLabel String
+  value          Int
+  comment        String?
+  evidences      Evidence[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([submissionId])
+  @@index([submissionId, indicatorCode, kind])
+}
+
+model Evidence {
+  id          String      @id @default(cuid())
+  scoreId     String
+  score       Score       @relation(fields: [scoreId], references: [id], onDelete: Cascade)
+  description String
+  url         String?
+  createdAt   DateTime    @default(now())
+
+  @@index([scoreId])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
 }

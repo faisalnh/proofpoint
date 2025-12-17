@@ -93,6 +93,9 @@ Nilai Prestasi: A summary box showing the Final Weighted Score (Number) and Grad
 ADR Index
 001 - Architecture & Tech Stack
 002 - Development Practices
+003 - Core Data Model (Hierarchy & Rubric Templates)
+004 - Auth Strategy (NextAuth v5 + Prisma)
+005 - Submissions, Scores, and Evidence (U-Shaped Rule)
 
 Sprint Backlog
 Sprint 0: Initialization & Setup
@@ -107,11 +110,11 @@ Sprint 0: Initialization & Setup
 
 Sprint 1: Core Database & Auth
 
-[ ] Implement Users & Hierarchy (Staff/Mgr/Director).
+[x] Implement Users & Hierarchy (Staff/Mgr/Director).
 
-[ ] Implement Dynamic Rubric Template Schema (JSON storage for Sections/Indicators).
+[x] Implement Dynamic Rubric Template Schema (JSON storage for Sections/Indicators).
 
-[ ] Set up NextAuth v5.
+[x] Set up NextAuth v5.
 
 Sprint 2: The Assessment Logic
 

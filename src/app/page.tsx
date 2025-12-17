@@ -57,6 +57,14 @@ export default function Home() {
                   </span>
                 ))}
               </div>
+              <div className="flex flex-wrap gap-3">
+                <a href="/sign-in" className="btn btn-primary">
+                  Sign in
+                </a>
+                <a href="/dashboard" className="btn btn-outline">
+                  Go to dashboard
+                </a>
+              </div>
               <div className="grid gap-4 md:grid-cols-3">
                 {features.map((feature) => (
                   <div
