@@ -1,4 +1,7 @@
-import type { ObservationListQuery } from "../schemas";
+import type {
+  ObservationListQuery,
+  ObservationReopenInput,
+} from "../schemas";
 import type {
   ObservationDetailResponse,
   ObservationListResponse,
@@ -36,9 +39,15 @@ export function fetchObservationDetail(id: string) {
   return getJson<ObservationDetailResponse>(`/api/observations/${id}`);
 }
 
-async function patchObservationTransition(id: string, action: string): Promise<void> {
+async function patchObservationTransition(
+  id: string,
+  action: string,
+  body?: unknown,
+): Promise<void> {
   const response = await fetch(`/api/observations/${id}/${action}`, {
     method: "PATCH",
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -54,8 +63,11 @@ export function acknowledgeObservation(id: string): Promise<void> {
   return patchObservationTransition(id, "acknowledge");
 }
 
-export function reopenObservation(id: string): Promise<void> {
-  return patchObservationTransition(id, "reopen");
+export function reopenObservation(
+  id: string,
+  input: ObservationReopenInput,
+): Promise<void> {
+  return patchObservationTransition(id, "reopen", input);
 }
 
 export interface ObservationFilterOptions {

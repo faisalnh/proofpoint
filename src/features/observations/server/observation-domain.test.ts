@@ -8,10 +8,14 @@ import {
   isObservationAnswerComplete,
 } from "./validation";
 import type { ObservationIndicatorForProgress } from "../types";
-import { parseObservationListQuery } from "../schemas";
+import {
+  observationReopenSchema,
+  parseObservationListQuery,
+} from "../schemas";
 import {
   getObservationAgeStart,
   getObservationPrimaryAction,
+  getObservationStageActivity,
   getObservationStageTimestamp,
   shouldShowObservationResponses,
   sortObservationActivity,
@@ -179,13 +183,21 @@ test("detail presentation selects the permitted primary action", () => {
     canReassign: false,
   };
 
-  assert.equal(getObservationPrimaryAction({ ...base, canSubmit: true }), "submit");
+  assert.equal(getObservationPrimaryAction({ ...base, canEdit: true }), "edit");
   assert.equal(
     getObservationPrimaryAction({ ...base, canAcknowledge: true }),
     "acknowledge",
   );
   assert.equal(getObservationPrimaryAction({ ...base, canReopen: true }), "reopen");
   assert.equal(getObservationPrimaryAction(base), null);
+});
+
+test("reopen reason validation trims input and requires useful context", () => {
+  assert.equal(observationReopenSchema.safeParse({ reason: "too short" }).success, false);
+  assert.deepEqual(
+    observationReopenSchema.parse({ reason: "  Needs score correction  " }),
+    { reason: "Needs score correction" },
+  );
 });
 
 test("detail privacy uses only server-derived response permission", () => {
@@ -244,19 +256,33 @@ test("detail activity is ordered newest first and supports an empty state", () =
     "older",
   ]);
   assert.deepEqual(sortObservationActivity([]), []);
+  assert.equal(
+    getObservationStageActivity(activity, "acknowledged")?.id,
+    "newer",
+  );
 });
 
 test("acknowledge and reopen clients use stable PATCH endpoints", async () => {
   const originalFetch = globalThis.fetch;
-  const requests: Array<{ url: string; method: string | undefined }> = [];
+  const requests: Array<{
+    url: string;
+    method: string | undefined;
+    body: string | undefined;
+  }> = [];
   globalThis.fetch = async (input, init) => {
-    requests.push({ url: String(input), method: init?.method });
+    requests.push({
+      url: String(input),
+      method: init?.method,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
     return new Response(null, { status: 204 });
   };
 
   try {
     await acknowledgeObservation("observation-1");
-    await reopenObservation("observation-1");
+    await reopenObservation("observation-1", {
+      reason: "Needs score correction",
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -265,10 +291,12 @@ test("acknowledge and reopen clients use stable PATCH endpoints", async () => {
     {
       url: "/api/observations/observation-1/acknowledge",
       method: "PATCH",
+      body: undefined,
     },
     {
       url: "/api/observations/observation-1/reopen",
       method: "PATCH",
+      body: JSON.stringify({ reason: "Needs score correction" }),
     },
   ]);
 });
@@ -282,7 +310,13 @@ test("transition clients surface API errors", async () => {
     });
 
   try {
-    await assert.rejects(() => reopenObservation("observation-1"), /Not permitted/);
+    await assert.rejects(
+      () =>
+        reopenObservation("observation-1", {
+          reason: "Needs score correction",
+        }),
+      /Not permitted/,
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

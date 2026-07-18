@@ -5,13 +5,13 @@ import type {
   ObservationStatus,
 } from "./types";
 
-export type ObservationPrimaryAction = "submit" | "acknowledge" | "reopen" | null;
+export type ObservationPrimaryAction = "edit" | "acknowledge" | "reopen" | null;
 
 export function getObservationPrimaryAction(
   permissions: ObservationPermissions,
 ): ObservationPrimaryAction {
   if (permissions.canAcknowledge) return "acknowledge";
-  if (permissions.canSubmit) return "submit";
+  if (permissions.canEdit) return "edit";
   if (permissions.canReopen) return "reopen";
   return null;
 }
@@ -41,6 +41,28 @@ export function getObservationStageTimestamp(
   if (stage === "draft") return observation.reopenedAt ?? observation.createdAt;
   if (stage === "submitted") return observation.submittedAt;
   return observation.acknowledgedAt;
+}
+
+export function getObservationStageActivity(
+  activity: readonly ObservationActivityEntry[],
+  stage: ObservationStatus,
+): ObservationActivityEntry | null {
+  const eventType =
+    stage === "draft"
+      ? "created"
+      : stage === "submitted"
+        ? "submitted"
+        : "acknowledged";
+  const matches = activity.filter(
+    (entry) => entry.eventType === eventType || entry.statusTo === stage,
+  );
+  return (
+    [...matches].sort(
+      (left, right) =>
+        new Date(right.createdAt).getTime() -
+        new Date(left.createdAt).getTime(),
+    )[0] ?? null
+  );
 }
 
 export function getObservationAgeStart(

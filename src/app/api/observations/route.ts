@@ -38,7 +38,7 @@ export async function POST(req: Request) {
 
   const user = {
     id: session.user.id,
-    roles: (session.user as any).roles ?? [],
+    roles: (session.user as { roles?: string[] }).roles ?? [],
   };
   const isAdmin = user.roles.includes("admin");
   const isManager = user.roles.includes("manager");
@@ -191,6 +191,14 @@ export async function POST(req: Request) {
         { status: 500 },
       );
     }
+
+    await queryOne(
+      `INSERT INTO observation_updates
+         (id, observation_id, updated_by_id, status_from, status_to, event_type, notes, created_at)
+       VALUES ($1, $2, $3, NULL, 'draft', 'created', $4, NOW())
+       RETURNING id`,
+      [randomUUID(), obsId, user.id, "Observation created"],
+    );
 
     const sections = rubric.sections ?? [];
     const indicators = sections.flatMap((s: any) => s.indicators ?? []);

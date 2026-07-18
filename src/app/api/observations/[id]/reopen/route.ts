@@ -4,10 +4,27 @@ import { auth } from "@/lib/auth";
 import { pool, queryOne } from "@/lib/db";
 import { assertObservationTransition } from "@/features/observations/server/lifecycle";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
+import { observationReopenSchema } from "@/features/observations/schemas";
 import type { ObservationStatus } from "@/features/observations/types";
+import {
+  notifyManagerObservationReopened,
+  notifyStaffObservationReopened,
+} from "@/lib/notifications/observation-notifications";
+
+interface ReopenObservationRow {
+  id: string;
+  staffId: string;
+  managerId: string | null;
+  status: ObservationStatus;
+  staffEmail: string | null;
+  staffName: string | null;
+  managerEmail: string | null;
+  managerName: string | null;
+  rubricName: string | null;
+}
 
 export async function PATCH(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -16,22 +33,41 @@ export async function PATCH(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const parsedBody = observationReopenSchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsedBody.success) {
+      return NextResponse.json(
+        { error: parsedBody.error.issues[0]?.message ?? "Invalid reopen reason." },
+        { status: 400 },
+      );
+    }
+
     const user = {
       id: session.user.id as string,
       roles: ((session.user as { roles?: string[] }).roles ?? []) as string[],
     };
     const { id } = await params;
-    const observation = (await queryOne(
-      `SELECT id, "staffId", "managerId", status
-       FROM observations
-       WHERE id = $1`,
+    const observation = await queryOne<ReopenObservationRow>(
+      `SELECT
+         o.id,
+         o."staffId",
+         o."managerId",
+         o.status,
+         su.email AS "staffEmail",
+         sp.full_name AS "staffName",
+         mu.email AS "managerEmail",
+         mp.full_name AS "managerName",
+         rt.name AS "rubricName"
+       FROM observations o
+       LEFT JOIN users su ON su.id = o."staffId"
+       LEFT JOIN profiles sp ON sp.user_id = su.id
+       LEFT JOIN users mu ON mu.id = o."managerId"
+       LEFT JOIN profiles mp ON mp.user_id = mu.id
+       LEFT JOIN rubric_templates rt ON rt.id = o.template_id
+       WHERE o.id = $1`,
       [id],
-    )) as {
-      id: string;
-      staffId: string;
-      managerId: string | null;
-      status: ObservationStatus;
-    } | null;
+    );
 
     if (!observation) {
       return NextResponse.json(
@@ -77,7 +113,7 @@ export async function PATCH(
           id,
           user.id,
           observation.status,
-          "Reopened by admin for revision",
+          parsedBody.data.reason,
         ],
       );
       await client.query("COMMIT");
@@ -87,6 +123,43 @@ export async function PATCH(
     } finally {
       client.release();
     }
+
+    const rubricName = observation.rubricName ?? "Observation";
+    const staffName = observation.staffName ?? observation.staffEmail ?? "Staff";
+    const managerName =
+      observation.managerName ?? observation.managerEmail ?? "Manager";
+    const notifications: Promise<unknown>[] = [];
+
+    if (observation.managerEmail) {
+      notifications.push(
+        notifyManagerObservationReopened(
+          observation.managerEmail,
+          managerName,
+          staffName,
+          rubricName,
+          parsedBody.data.reason,
+          id,
+        ),
+      );
+    }
+    if (observation.staffEmail) {
+      notifications.push(
+        notifyStaffObservationReopened(
+          observation.staffEmail,
+          staffName,
+          rubricName,
+          parsedBody.data.reason,
+          id,
+        ),
+      );
+    }
+    await Promise.allSettled(notifications).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error("Reopen notification error:", result.reason);
+        }
+      }
+    });
 
     return NextResponse.json({ id, status: "draft" });
   } catch (error: unknown) {

@@ -129,3 +129,52 @@ export async function notifyObservationAcknowledged(
     </div>`,
   });
 }
+
+export async function notifyManagerObservationReopened(
+  managerEmail: string,
+  managerName: string,
+  staffName: string,
+  rubricName: string,
+  reason: string,
+  observationId: string,
+) {
+  return sendEmail({
+    to: managerEmail,
+    subject: `Observation Reopened: ${rubricName}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;">
+      <h2>Observation Reopened for Revision</h2>
+      <p>Hello <strong>${esc(managerName)}</strong>,</p>
+      <p>An administrator reopened the observation for <strong>${esc(staffName)}</strong>. The report is now a draft and requires revision before it can be submitted again.</p>
+      <p><strong>Reason:</strong> ${esc(reason)}</p>
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}/edit"
+         style="display:inline-block;background:#2563eb;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
+        Continue Editing
+      </a>
+      <p style="color:#999;font-size:12px;margin-top:24px;">This is an automated notification.</p>
+    </div>`,
+  });
+}
+
+export async function notifyStaffObservationReopened(
+  staffEmail: string,
+  staffName: string,
+  rubricName: string,
+  reason: string,
+  observationId: string,
+) {
+  return sendEmail({
+    to: staffEmail,
+    subject: `Observation Reopened: ${rubricName}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;">
+      <h2>Observation Reopened</h2>
+      <p>Hello <strong>${esc(staffName)}</strong>,</p>
+      <p>An administrator reopened this observation for revision. Any previous acknowledgement has been cleared, and responses will be available again after the manager resubmits the report.</p>
+      <p><strong>Reason:</strong> ${esc(reason)}</p>
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}"
+         style="display:inline-block;background:#64748b;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
+        View Observation
+      </a>
+      <p style="color:#999;font-size:12px;margin-top:24px;">This is an automated notification.</p>
+    </div>`,
+  });
+}

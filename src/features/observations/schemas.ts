@@ -42,6 +42,16 @@ export const observationAnswerInputSchema = z.discriminatedUnion("type", [
   choiceAnswerSchema,
 ]);
 
+export const observationReopenSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "Reopen reason must be at least 10 characters.")
+    .max(500, "Reopen reason must be 500 characters or fewer."),
+});
+
+export type ObservationReopenInput = z.infer<typeof observationReopenSchema>;
+
 export const observationListQuerySchema = z.object({
   q: z.string().trim().max(100).catch(""),
   status: observationStatusSchema.optional().catch(undefined),

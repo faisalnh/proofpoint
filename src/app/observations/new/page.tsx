@@ -50,6 +50,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -116,6 +127,7 @@ interface Indicator {
   description?: string | null;
   questionType?: string | null;
   scoreOptions?: string[] | null;
+  isRequired?: boolean;
 }
 
 interface Answer {
@@ -597,8 +609,12 @@ export default function ObservationsPage() {
         : [];
       setObservations(list);
       if (list.length > 0 && !selected) {
-        const first = list[0];
-        if (first) loadDetail(first.id);
+        const requestedId = new URLSearchParams(window.location.search).get(
+          "observationId",
+        );
+        const initial =
+          list.find((observation) => observation.id === requestedId) ?? list[0];
+        if (initial) loadDetail(initial.id);
       }
     } catch (err) {
       console.error("fetchObservations error:", err);
@@ -843,7 +859,21 @@ export default function ObservationsPage() {
     selected?.status === "draft" &&
     (String(selected?.managerId) === String(currentUser?.id) || isAdmin);
 
-  const canSubmit = canEdit && filledCount > 0;
+  const incompleteRequired = allIndicators.filter((indicator) => {
+    if (indicator.isRequired === false) return false;
+    const answer = selected?.answers?.find(
+      (candidate) => candidate.indicatorId === indicator.id,
+    );
+    const questionType = indicator.questionType ?? "SCALE";
+    if (questionType === "TEXT") return !answer?.textValue?.trim();
+    if (questionType === "CHOICE") return !answer?.selectedOption?.trim();
+    return !answer?.score || answer.score <= 0;
+  });
+  const requiredTotal = allIndicators.filter(
+    (indicator) => indicator.isRequired !== false,
+  ).length;
+  const requiredCompleted = requiredTotal - incompleteRequired.length;
+  const canSubmit = canEdit;
 
   // M5 AC: Only the staff member WHO IS THE SUBJECT can acknowledge.
   // Uses String() comparison to safely compare UUID strings.
@@ -1381,18 +1411,69 @@ export default function ObservationsPage() {
                             ? `${allIndicators.length - filledCount} indicator(s) remaining`
                             : "✓ All indicators completed"}
                         </p>
-                        <Button
-                          onClick={handleSubmit}
-                          disabled={actionLoading}
-                          className="gap-2 flex-shrink-0"
-                        >
-                          {actionLoading ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Send className="w-4 h-4" />
-                          )}
-                          Submit to Staff
-                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              disabled={actionLoading}
+                              className="gap-2 flex-shrink-0"
+                            >
+                              {actionLoading ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Send className="w-4 h-4" />
+                              )}
+                              Review & Submit
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>
+                                Submit this observation to staff?
+                              </AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Responses will be locked and the staff member will
+                                be notified to review and acknowledge the report.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <div className="space-y-3 rounded-lg border border-border/60 bg-muted/30 p-4 text-sm">
+                              <p className="font-medium">
+                                Required responses: {requiredCompleted}/{requiredTotal}
+                              </p>
+                              {incompleteRequired.length > 0 ? (
+                                <div>
+                                  <p className="text-destructive">
+                                    Complete these required indicators before submitting:
+                                  </p>
+                                  <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+                                    {incompleteRequired.slice(0, 8).map((indicator) => (
+                                      <li key={indicator.id}>{indicator.name}</li>
+                                    ))}
+                                  </ul>
+                                  {incompleteRequired.length > 8 && (
+                                    <p className="mt-2 text-xs text-muted-foreground">
+                                      And {incompleteRequired.length - 8} more.
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-emerald-600">
+                                  All required indicators are complete.
+                                </p>
+                              )}
+                            </div>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Continue editing</AlertDialogCancel>
+                              <AlertDialogAction
+                                onClick={handleSubmit}
+                                disabled={
+                                  actionLoading || incompleteRequired.length > 0
+                                }
+                              >
+                                Submit to Staff
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
                       </div>
                     )}
 

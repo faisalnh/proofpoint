@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -12,8 +13,8 @@ import {
   History,
   Loader2,
   LockKeyhole,
+  PencilLine,
   RefreshCcw,
-  Send,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,22 +34,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   acknowledgeObservation,
   reopenObservation,
-  submitObservation,
 } from "../api/queries";
 import { observationKeys } from "../api/queryKeys";
 import { OBSERVATION_STATUS } from "../constants";
 import {
   getObservationAgeStart,
   getObservationPrimaryAction,
+  getObservationStageActivity,
   getObservationStageTimestamp,
   shouldShowObservationResponses,
   sortObservationActivity,
-  type ObservationPrimaryAction,
 } from "../detailPresentation";
 import type {
   ObservationAnswer,
@@ -80,24 +81,16 @@ const stageIndex: Record<ObservationStatus, number> = {
 };
 
 const actionContent: Record<
-  Exclude<ObservationPrimaryAction, null>,
+  "acknowledge" | "reopen",
   {
     label: string;
     title: string;
     description: string;
     success: string;
-    icon: typeof Send;
+    icon: typeof CheckCircle2;
     className?: string;
   }
 > = {
-  submit: {
-    label: "Submit to staff",
-    title: "Submit this observation?",
-    description:
-      "The report will become visible to the staff member and await their acknowledgement.",
-    success: "Observation submitted. Staff can now review and acknowledge it.",
-    icon: Send,
-  },
   acknowledge: {
     label: "Acknowledge report",
     title: "Acknowledge this observation?",
@@ -127,19 +120,24 @@ export function ObservationDetailReport({
   const primaryAction = getObservationPrimaryAction(permissions);
   const showResponses = shouldShowObservationResponses(permissions);
   const action = useMutation({
-    mutationFn: async (kind: Exclude<ObservationPrimaryAction, null>) => {
-      if (kind === "submit") return submitObservation(observation.id);
+    mutationFn: async ({
+      kind,
+      reason,
+    }: {
+      kind: "acknowledge" | "reopen";
+      reason?: string;
+    }) => {
       if (kind === "acknowledge") return acknowledgeObservation(observation.id);
-      return reopenObservation(observation.id);
+      return reopenObservation(observation.id, { reason: reason ?? "" });
     },
-    onSuccess: async (_result, kind) => {
+    onSuccess: async (_result, variables) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: observationKeys.detail(observation.id) }),
         queryClient.invalidateQueries({ queryKey: observationKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: observationKeys.summary() }),
         queryClient.invalidateQueries({ queryKey: ["notifications"] }),
       ]);
-      toast.success(actionContent[kind].success);
+      toast.success(actionContent[variables.kind].success);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -147,19 +145,7 @@ export function ObservationDetailReport({
   const answersByIndicator = new Map(
     (observation.answers ?? []).map((answer) => [answer.indicatorId, answer]),
   );
-  const indicators = observation.rubric.sections.flatMap(
-    (section) => section.indicators,
-  );
-  const scoredAnswers = indicators
-    .filter((indicator) => indicator.questionType === "SCALE")
-    .map((indicator) => answersByIndicator.get(indicator.id)?.score ?? null)
-    .filter((score): score is number => score !== null && score > 0);
-  const averageScore = scoredAnswers.length
-    ? Math.round(
-        scoredAnswers.reduce((total, score) => total + score, 0) /
-          scoredAnswers.length,
-      )
-    : null;
+
 
   return (
     <>
@@ -170,11 +156,22 @@ export function ObservationDetailReport({
             All observations
           </Link>
         </Button>
-        {primaryAction && (
+        {primaryAction === "edit" && (
+          <Button asChild className="gap-2">
+            <Link href={`/observations/${observation.id}/edit`}>
+              <PencilLine className="h-4 w-4" />
+              Continue editing
+            </Link>
+          </Button>
+        )}
+        {(primaryAction === "acknowledge" || primaryAction === "reopen") && (
           <ObservationActionDialog
             action={primaryAction}
             loading={action.isPending}
-            onConfirm={() => action.mutate(primaryAction)}
+            progress={observation.progress}
+            onConfirm={(reason) =>
+              action.mutate({ kind: primaryAction, reason })
+            }
           />
         )}
       </div>
@@ -237,7 +234,7 @@ export function ObservationDetailReport({
         </TabsList>
 
         <TabsContent value="summary" className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             <MetricCard
               label="Required progress"
               value={
@@ -251,15 +248,7 @@ export function ObservationDetailReport({
                   : "Draft response progress is hidden for your role"
               }
             />
-            <MetricCard
-              label="Average scale score"
-              value={showResponses && averageScore !== null ? `${averageScore}/100` : "—"}
-              description={
-                showResponses
-                  ? `${scoredAnswers.length} scored indicator${scoredAnswers.length === 1 ? "" : "s"}`
-                  : "Available after submission"
-              }
-            />
+
             <MetricCard
               label="Current stage age"
               value={formatRelativeDate(getObservationAgeStart(observation))}
@@ -348,6 +337,10 @@ function ObservationLifecycle({
           {stages.map((stage, index) => {
             const Icon = stage.icon;
             const timestamp = getObservationStageTimestamp(observation, stage.status);
+            const stageActivity = getObservationStageActivity(
+              observation.activity,
+              stage.status,
+            );
             const reached = index <= current;
             const active = index === current;
             return (
@@ -370,6 +363,11 @@ function ObservationLifecycle({
                           ? `${formatExactDate(timestamp)} · ${formatRelativeDate(timestamp)}`
                           : "Not reached"}
                       </p>
+                      {timestamp && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          By {personName(stageActivity?.updatedBy ?? null, "System")}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -489,7 +487,7 @@ function ActivityReport({
   }
   return (
     <Card>
-      <CardHeader><CardTitle>Audit history</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Activity</CardTitle></CardHeader>
       <CardContent>
         <ol className="space-y-5">
           {activity.map((entry) => (
@@ -543,14 +541,19 @@ function PrivateDraftShell() {
 function ObservationActionDialog({
   action,
   loading,
+  progress,
   onConfirm,
 }: {
-  action: Exclude<ObservationPrimaryAction, null>;
+  action: "acknowledge" | "reopen";
   loading: boolean;
-  onConfirm: () => void;
+  progress: ObservationDetailResponse["observation"]["progress"];
+  onConfirm: (reason?: string) => void;
 }) {
+  const [reason, setReason] = useState("");
   const content = actionContent[action];
   const Icon = content.icon;
+  const trimmedReason = reason.trim();
+  const invalidReason = action === "reopen" && trimmedReason.length < 10;
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -564,9 +567,47 @@ function ObservationActionDialog({
           <AlertDialogTitle>{content.title}</AlertDialogTitle>
           <AlertDialogDescription>{content.description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {action === "acknowledge" && (
+          <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-sm">
+            <p>I confirm that I have reviewed this observation.</p>
+            <p className="mt-2 text-muted-foreground">
+              Acknowledgement confirms review, not agreement, and cannot be undone by staff.
+            </p>
+            {progress && (
+              <p className="mt-2 text-muted-foreground">
+                Required responses: {progress.requiredAnswered}/{progress.requiredTotal} complete.
+              </p>
+            )}
+          </div>
+        )}
+        {action === "reopen" && (
+          <div className="space-y-2">
+            <label htmlFor="reopen-reason" className="text-sm font-medium">
+              Reason for reopening
+            </label>
+            <Textarea
+              id="reopen-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Explain what needs to be revised..."
+              maxLength={500}
+              rows={4}
+            />
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>Minimum 10 characters. Manager and staff will be notified.</span>
+              <span>{trimmedReason.length}/500</span>
+            </div>
+          </div>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} className={content.className}>Confirm</AlertDialogAction>
+          <AlertDialogAction
+            onClick={() => onConfirm(action === "reopen" ? trimmedReason : undefined)}
+            className={content.className}
+            disabled={loading || invalidReason}
+          >
+            Confirm
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -601,6 +642,7 @@ function personName(person: { email: string; profile: { fullName: string | null 
 }
 
 function activityTitle(eventType: string, status: ObservationStatus): string {
+  if (eventType === "created") return "Observation created";
   if (eventType === "submitted") return "Observation submitted";
   if (eventType === "acknowledged") return "Observation acknowledged";
   if (eventType === "reopened") return "Observation reopened";

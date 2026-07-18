@@ -307,6 +307,17 @@ export async function GET(
           }
         : null,
     }));
+    if (!auditTrail.some((entry) => entry.eventType === "created")) {
+      auditTrail.unshift({
+        id: `created-${observation.id}`,
+        eventType: "created",
+        statusFrom: null,
+        statusTo: "draft",
+        notes: "Observation created",
+        createdAt: serializeDate(observation.createdAt),
+        updatedBy: null,
+      });
+    }
 
     const observationDetail: ObservationDetail = {
       id: String(observation.id),
