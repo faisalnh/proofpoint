@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Observation Software - Foundation World School</title>
+  <!-- Google Font: Source Sans Pro -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback">
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="assets/plugins/fontawesome-free/css/all.min.css">
+  <!-- Ionicons -->
+  <link rel="stylesheet" href="https://code.ionicframework.com/ionicons/2.0.1/css/ionicons.min.css">
+  <!-- Tempusdominus Bootstrap 4 -->
+  <link rel="stylesheet" href="assets/plugins/tempusdominus-bootstrap-4/css/tempusdominus-bootstrap-4.min.css">
+  <!-- iCheck -->
+  <link rel="stylesheet" href="assets/plugins/icheck-bootstrap/icheck-bootstrap.min.css">
+  <!-- JQVMap -->
+  <link rel="stylesheet" href="assets/plugins/jqvmap/jqvmap.min.css">
+
+  <!-- DataTables -->
+  <link rel="stylesheet" href="assets/plugins/datatables-bs4/css/dataTables.bootstrap4.min.css">
+  <link rel="stylesheet" href="assets/plugins/datatables-responsive/css/responsive.bootstrap4.min.css">
+  <link rel="stylesheet" href="assets/plugins/datatables-buttons/css/buttons.bootstrap4.min.css">  
+  
+  <!-- Theme style -->
+  <link rel="stylesheet" href="assets/dist/css/adminlte.min.css">
+  
+  <!-- summernote -->
+  <link rel="stylesheet" href="assets/plugins/summernote/summernote-bs4.min.css">  
+  
+  <!-- overlayScrollbars -->
+  <link rel="stylesheet" href="assets/plugins/overlayScrollbars/css/OverlayScrollbars.min.css">
+  <!-- Daterange picker -->
+  <link rel="stylesheet" href="assets/plugins/daterangepicker/daterangepicker.css">
+  <!-- summernote -->
+  <link rel="stylesheet" href="assets/plugins/summernote/summernote-bs4.min.css">
+ 
+  <script src="assets/dist/js/sweetAlertNew.js" type="text/javascript"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet" />
+<!-- Bootstrap CSS -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<!-- Bootstrap Bundle JS (includes Popper) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+<!-- Select2 -->
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+<link rel="icon" type="image/png" href="fav.jpeg">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <style>
+    /* Reset and base */
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: #ffffff;
+      min-height: 100vh;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      color: #333;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .login-box {
+      background: #fff;
+      border-radius: 16px;
+      max-width: 420px;
+      width: 100%;
+      box-shadow:
+        0 8px 20px rgb(0 0 0 / 0.12),
+        0 4px 8px rgb(0 0 0 / 0.06);
+      overflow: hidden;
+      transition: box-shadow 0.3s ease;
+    }
+    .login-box:hover,
+    .login-box:focus-within {
+      box-shadow:
+        0 12px 28px rgb(0 0 0 / 0.18),
+        0 8px 16px rgb(0 0 0 / 0.12);
+    }
+
+    .card-header {
+      background: #ffff;  /* Updated main color */
+      color: #007bff;
+      text-align: center;
+      padding: 2rem 1.5rem 1rem;
+      border-bottom-left-radius: 16px;
+      border-bottom-right-radius: 16px;
+    }
+
+    .card-header img {
+      height: 90px;
+      margin-bottom: 0.5rem;
+      filter: drop-shadow(0 0 2px rgba(0,0,0,0.3));
+    }
+
+    .card-header h3 {
+      margin: 0;
+      font-weight: 600;
+      font-size: 1.75rem;
+      letter-spacing: 1px;
+    }
+
+    .card-body {
+      padding: 2rem 2rem 2.5rem;
+    }
+
+    .login-box-msg {
+      font-weight: 500;
+      font-size: 1.1rem;
+      margin-bottom: 1.5rem;
+      color: #555;
+      text-align: center;
+    }
+
+    form {
+      width: 100%;
+    }
+
+    /* Input groups */
+    .input-group {
+      position: relative;
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      border: 2px solid #ddd;
+      border-radius: 12px;
+      background-color: #f9f9f9;
+      transition: border-color 0.3s ease, background-color 0.3s ease;
+    }
+
+    .input-group:focus-within {
+      border-color: #007bff; /* main color */
+      background-color: #fff;
+      box-shadow: 0 0 8px rgba(0, 123, 255, 0.3);
+    }
+
+    .input-group input {
+      flex-grow: 1;
+      border: none;
+      outline: none;
+      padding: 0.75rem 1rem;
+      font-size: 1rem;
+      border-radius: 12px;
+      background: transparent;
+      color: #222;
+      font-weight: 500;
+    }
+
+    .input-group input::placeholder {
+      color: #aaa;
+      font-weight: 400;
+    }
+
+    .input-group-text {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 1rem;
+      color: #666;
+      font-size: 1.2rem;
+      cursor: default;
+      user-select: none;
+      transition: color 0.3s ease;
+      border-left: 2px solid #ddd;
+      background-color: transparent;
+      border-radius: 0 12px 12px 0;
+    }
+
+    .input-group-text#togglePassword {
+      cursor: pointer;
+      user-select: none;
+      color: #888;
+      transition: color 0.3s ease;
+    }
+    .input-group-text#togglePassword:hover,
+    .input-group-text#togglePassword:focus {
+      color: #007bff; /* main color */
+    }
+
+    /* Buttons */
+    button.btn-primary {
+      width: 100%;
+      padding: 0.75rem;
+      border-radius: 12px;
+      background: #007bff;  /* main color */
+      border: none;
+      font-weight: 600;
+      font-size: 1.1rem;
+      color: white;
+      box-shadow: 0 6px 15px rgba(0, 123, 255, 0.4);
+      transition: background-color 0.3s ease, box-shadow 0.3s ease;
+    }
+    button.btn-primary:hover,
+    button.btn-primary:focus {
+      background: #0056b3;
+      box-shadow: 0 8px 20px rgba(0, 86, 179, 0.6);
+      outline: none;
+    }
+
+    /* Validation styles */
+    .invalid-feedback {
+      font-size: 0.85rem;
+      color: #dc3545; /* bootstrap danger red */
+      margin: 0 0 1rem 0;
+      font-weight: 600;
+      display: none;
+    }
+    input.is-invalid {
+      border-color: #dc3545 !important;
+      background-color: #f8d7da !important;
+    }
+
+    /* Link styles */
+    a {
+      color: #007bff; /* main color */
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 0.3s ease;
+    }
+    a:hover,
+    a:focus {
+      color: #0056b3;
+      text-decoration: underline;
+      outline: none;
+    }
+
+    /* Modal improvements */
+    .modal-content {
+      border-radius: 12px;
+      padding: 1rem 1.5rem;
+      font-weight: 500;
+    }
+    .modal-header {
+      border-bottom: none;
+      padding-bottom: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-title {
+      font-weight: 600;
+      font-size: 1.25rem;
+    }
+    .modal-footer {
+      border-top: none;
+      justify-content: flex-end;
+      padding-top: 1rem;
+    }
+    .modal .btn-secondary {
+      background: #ccc;
+      color: #333;
+      border-radius: 12px;
+      border: none;
+      padding: 0.5rem 1.5rem;
+      font-weight: 600;
+      transition: background-color 0.3s ease;
+    }
+    .modal .btn-secondary:hover,
+    .modal .btn-secondary:focus {
+      background: #b3b3b3;
+      outline: none;
+    }
+    .modal .btn-primary {
+      border-radius: 12px;
+      padding: 0.5rem 1.75rem;
+      font-weight: 600;
+      background-color: #007bff; /* main color */
+      border: none;
+    }
+    .modal .btn-primary:hover,
+    .modal .btn-primary:focus {
+      background-color: #0056b3;
+      outline: none;
+    }
+
+    /* Responsive tweak */
+    @media (max-width: 480px) {
+      .login-box {
+        margin: 20px;
+      }
+    }
+     /* Tailwind + Select2 styling fixes */
+
+    /* Make Select2 container height consistent with Tailwind inputs */
+    .select2-container--default .select2-selection--single {
+      height: 2.75rem; /* 44px */
+      padding: 0 1rem; /* px-4 */
+      border-radius: 0.375rem; /* rounded-md */
+      border: 1px solid #D1D5DB; /* gray-300 */
+      font-size: 0.875rem; /* text-sm */
+      line-height: 1.25rem; /* leading-5 */
+      color: #374151; /* text-gray-700 */
+      display: flex;
+      align-items: center;
+      background-color: white;
+    }
+
+    .select2-container--default .select2-selection--single .select2-selection__rendered {
+      padding-left: 0;
+      padding-right: 0;
+    }
+
+    .select2-container--default .select2-selection--single .select2-selection__arrow {
+      height: 2.75rem;
+      right: 1rem;
+      width: 1.5rem;
+    }
+
+    /* Dropdown menu styles */
+    .select2-container--default .select2-results__option--highlighted[aria-selected] {
+      background-color: #2563EB; /* Tailwind blue-600 */
+      color: white;
+    }
+
+    /* Focus ring */
+    .select2-container--default.select2-container--focus .select2-selection--single {
+      outline: none;
+      border-color: #2563EB;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.5);
+    }
+  </style>
+</head>
+<body class="hold-transition login-page" aria-label="Login page for Observation Software">
+
+  <main class="login-box" role="main" aria-labelledby="loginHeader">
+    <section class="card card-outline card-primary shadow-sm" tabindex="-1" aria-live="polite">
+      <header class="card-header">
+        <img src="logo.png" alt="Foundation World School logo" />
+        <h1 id="loginHeader" class="mt-2"><b>Observation</b> Software</h1>
+      </header>
+      <div class="card-body">
+          
+                
+  <form method="POST" class="mb-3" id="schoolForm">
+  <div class="mb-3">
+      <label for="selected_school" class="form-label fw-bold" style="font-weight: 600; font-size: 1rem; color: #007bff; display: block; margin-bottom: 0.5rem;text-align:center;">Select School</label>
+      
+        <select class="select2" name="selected_school" id="selected_school" required onchange="this.form.submit()" >
+          <option value="" disabled selected>Select a school</option>
+                      <option value="nextlead_observationtools:FWS">
+              FWS            </option>
+                      <option value="nextlead_fwsillahibagh:FWS-IB">
+              FWS-IB            </option>
+                      <option value="nextlead_MillenniaWorldSchool:Millennia World School">
+              Millennia World School            </option>
+                  </select>
+     
+    </div>
+  </form>
+  <script>  
+  $('.select2').select2({
+        width: '100%',
+        placeholder: 'Select an option',
+        
+        dropdownCssClass: 'bg-white border border-gray-300 rounded-md shadow-lg',
+        selectionCssClass: 'border border-gray-300 rounded-md px-4 py-2',
+      });
+      </script>
+ 
+        
+      </div>
+    </section>
+  </main>
+
+  <!-- Forgot Password Modal -->
+  <div class="modal fade" id="forgotModal" tabindex="-1" aria-labelledby="forgotModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="dialog" aria-modal="true">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 id="forgotModalLabel" class="modal-title">Forgot Password</h2>
+          <button
+            type="button"
+            class="btn-close"
+            data-bs-dismiss="modal"
+            aria-label="Close"
+          ></button>
+        </div>
+        <div class="modal-body">
+          <form id="forgot_form" novalidate autocomplete="off" aria-describedby="forgotModalLabel">
+            <label for="forgot_email" class="form-label">Enter your registered email address:</label>
+            <input
+              type="email"
+              id="forgot_email"
+              name="forgot_email"
+              class="form-control"
+              placeholder="Email"
+              required
+              aria-required="true"
+              aria-describedby="forgotEmailError"
+              aria-invalid="false"
+            />
+            <div id="forgotEmailError" class="invalid-feedback">Please enter a valid email address.</div>
+          </form>
+        </div>
+        <div class="modal-footer">
+        
+          <button type="button" id="forgotSubmit" class="btn btn-primary">Send Password</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Font Awesome for icons -->
+  <script src="https://kit.fontawesome.com/a076d05399.js" crossorigin="anonymous"></script>
+
+
+
+<!-- SweetAlert2 CDN -->
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const errorMsg = localStorage.getItem('googleLoginError');
+  if (errorMsg) {
+    Swal.fire({
+      icon: 'error',
+      title: 'Google Login Failed',
+      text: errorMsg,
+    });
+    localStorage.removeItem('googleLoginError');
+  }
+});
+</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  // Toggle password visibility
+  const togglePasswordBtn = document.getElementById('togglePassword');
+  const passwordInput = document.getElementById('password');
+  togglePasswordBtn.addEventListener('click', () => {
+    const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
+    passwordInput.setAttribute('type', type);
+    togglePasswordBtn.innerHTML = type === 'password'
+      ? '<span class="fas fa-eye"></span>'
+      : '<span class="fas fa-eye-slash"></span>';
+  });
+
+  // Email validation regex
+  function isValidEmail(email) {
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return re.test(email.trim());
+  }
+
+  // Login form validation and AJAX submission
+  const loginForm = document.getElementById('login_form');
+  const emailInput = document.getElementById('email');
+  const passwordInputLogin = document.getElementById('password');
+  const emailError = document.getElementById('emailError');
+  const passwordError = document.getElementById('passwordError');
+
+  function validateEmailField() {
+    if (!emailInput.value.trim() || !isValidEmail(emailInput.value)) {
+      emailInput.classList.add('is-invalid');
+      emailInput.setAttribute('aria-invalid', 'true');
+      emailError.style.display = 'block';
+      return false;
+    } else {
+      emailInput.classList.remove('is-invalid');
+      emailInput.setAttribute('aria-invalid', 'false');
+      emailError.style.display = 'none';
+      return true;
+    }
+  }
+
+  function validatePasswordField() {
+    if (!passwordInputLogin.value.trim()) {
+      passwordInputLogin.classList.add('is-invalid');
+      passwordInputLogin.setAttribute('aria-invalid', 'true');
+      passwordError.style.display = 'block';
+      return false;
+    } else {
+      passwordInputLogin.classList.remove('is-invalid');
+      passwordInputLogin.setAttribute('aria-invalid', 'false');
+      passwordError.style.display = 'none';
+      return true;
+    }
+  }
+
+  emailInput.addEventListener('input', validateEmailField);
+  passwordInputLogin.addEventListener('input', validatePasswordField);
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const validEmail = validateEmailField();
+    const validPassword = validatePasswordField();
+
+    if (validEmail && validPassword) {
+      const formData = new FormData(loginForm);
+
+      try {
+        const response = await fetch('logincode.php', {
+          method: 'POST',
+          body: formData,
+          headers: { 'Accept': 'application/json' },
+        });
+
+        if (!response.ok) throw new Error('Network response was not ok.');
+
+        const result = await response.json();
+
+        if (result.success) {
+        
+        
+  window.location.href = result.redirect; // redirect to the passed URL
+        } else {
+          Swal.fire({
+            icon: 'error',
+            title: 'Login Failed',
+            text: result.message || 'Invalid email or password.',
+          });
+        }
+      } catch (error) {
+        Swal.fire({
+          icon: 'error',
+          title: 'Error',
+          text: 'An error occurred while logging in. Please try again.',
+        });
+      }
+    }
+  });
+
+
+$('#forgotSubmit').click(function () {
+  const email = $('#forgot_email').val().trim();
+
+  // Basic client-side validation
+  if (!email || !validateEmail(email)) {
+    $('#forgot_email').addClass('is-invalid');
+    $('#forgotEmailError').show();
+    return;
+  } else {
+    $('#forgot_email').removeClass('is-invalid');
+    $('#forgotEmailError').hide();
+  }
+
+  // AJAX request to send email
+$.ajax({
+  url: 'forgot_password.php',
+  type: 'POST',
+  data: { email: email },
+  success: function (response) {
+    try {
+      const data = typeof response === 'string' ? JSON.parse(response) : response;
+      if (data.status === 'success') {
+        Swal.fire({
+          icon: 'success',
+          title: 'Success',
+          text: 'Password sent to your email.',
+          
+         
+        });
+      } else {
+        Swal.fire({
+          icon: 'error',
+          title: 'Oops...',
+          text: data.message || 'Email not found.',
+        });
+      }
+    } catch (e) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Error',
+        text: 'Unexpected response from server.',
+      });
+      console.error('Parse error:', e, response);
+    }
+  },
+  error: function (xhr, status, error) {
+    console.error('AJAX error:', status, error);
+    Swal.fire({
+      icon: 'error',
+      title: 'Error',
+      text: 'Error connecting to server. Please try again.',
+    });
+  }
+});
+
+});
+
+    // Email format validator
+    function validateEmail(email) {
+      const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      return re.test(email);
+    }
+    });
+</script>
+
+
+</body>
+</html>

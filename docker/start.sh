@@ -20,5 +20,14 @@ if ! npx prisma migrate deploy; then
 fi
 
 echo "✅ Prisma migrations complete."
+
+if [ "${PRISMA_AUTO_SEED:-true}" = "true" ]; then
+  echo "🌱 Running database seed..."
+  npm run db:seed
+  echo "✅ Database seed complete."
+else
+  echo "⏭️ Database seed skipped because PRISMA_AUTO_SEED is not true."
+fi
+
 echo "🌐 Starting Next.js server on port ${PORT:-3000}..."
 exec node server.js

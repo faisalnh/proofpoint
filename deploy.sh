@@ -18,6 +18,7 @@ NC='\033[0m' # No Color
 # Configuration
 SERVER_HOST="root@172.16.0.189"
 SERVER_DIR="/root/proofpoint-dashboard"
+DEPLOY_BRANCH="${DEPLOY_BRANCH:-Staging}"
 APP_CONTAINER="proofpoint-app"
 DB_CONTAINER="proofpoint-db"
 
@@ -70,7 +71,7 @@ deploy_to_server() {
     # Pull latest code
     log_info "Pulling latest code..."
     sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && git pull origin main"
+        "cd $SERVER_DIR && git fetch origin $DEPLOY_BRANCH && git checkout $DEPLOY_BRANCH && git pull origin $DEPLOY_BRANCH"
 
     # Install dependencies
     log_info "Installing dependencies..."
@@ -86,6 +87,11 @@ deploy_to_server() {
     log_info "Applying database migrations..."
     sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
         "cd $SERVER_DIR && npm run db:migrate:deploy"
+
+    # Seed migrated data and baseline configuration
+    log_info "Running database seed..."
+    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
+        "cd $SERVER_DIR && npm run db:seed"
 
     # Build the application
     log_info "Building application..."

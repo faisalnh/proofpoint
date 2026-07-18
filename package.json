@@ -15,7 +15,9 @@
     "db:migrate:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
-    "db:seed:milestone1": "tsx prisma/seed-milestone1.ts"
+    "db:seed:milestone1": "tsx prisma/seed-milestone1.ts",
+    "db:seed:nlsmartrack": "tsx prisma/seed-nlsmartrack.ts",
+    "scrape:nlsmartrack": "tsx prisma/scrape-nlsmartrack.ts"
   },
   "dependencies": {
     "@auth/pg-adapter": "^1.11.1",

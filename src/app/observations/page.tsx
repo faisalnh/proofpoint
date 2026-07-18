@@ -75,7 +75,16 @@ interface Observation {
   workflowDefinitionId?: string | null;
   submittedAt: string | null;
   acknowledgedAt: string | null;
-  staff?: { id: string; email: string; profile?: { fullName: string | null } };
+  staff?: {
+    id: string;
+    email: string;
+    profile?: {
+      fullName: string | null;
+      departmentId?: string | null;
+      department?: { id: string; name: string } | null;
+    };
+  };
+  unit?: { id: string; name: string } | null;
   manager?: {
     id: string;
     email: string;
@@ -1085,6 +1094,14 @@ export default function ObservationsPage() {
                               {obs.rubric.name}
                             </span>
                           )}
+                          {(obs.unit?.name ||
+                            obs.staff?.profile?.department?.name) && (
+                            <span className="text-xs text-muted-foreground truncate max-w-[120px]">
+                              Unit:{" "}
+                              {obs.unit?.name ??
+                                obs.staff?.profile?.department?.name}
+                            </span>
+                          )}
                         </div>
                         {/* M5 AC: Show acknowledgedAt in list for manager/admin */}
                         {obs.acknowledgedAt &&
@@ -1143,6 +1160,16 @@ export default function ObservationsPage() {
                         {fullName(selected.manager)}
                       </strong>
                     </span>
+                    {(selected.unit?.name ||
+                      selected.staff?.profile?.department?.name) && (
+                      <span>
+                        Unit:{" "}
+                        <strong className="text-foreground">
+                          {selected.unit?.name ??
+                            selected.staff?.profile?.department?.name}
+                        </strong>
+                      </span>
+                    )}
                     {selected.submittedAt && (
                       <span>Submitted: {formatDate(selected.submittedAt)}</span>
                     )}

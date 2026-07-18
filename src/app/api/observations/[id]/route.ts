@@ -35,13 +35,16 @@ export async function GET(
          su.id             AS staff_id,
          su.email          AS staff_email,
          sp.full_name      AS staff_name,
+         sp.department_id  AS staff_department_id,
+         sd.name           AS staff_department_name,
          mu.id             AS manager_id,
          mu.email          AS manager_email,
          mp.full_name      AS manager_name
        FROM observations o
-       LEFT JOIN users su    ON su.id = o."staffId"
-       LEFT JOIN profiles sp ON sp.user_id = su.id
-       LEFT JOIN users mu    ON mu.id = o."managerId"
+       LEFT JOIN users su       ON su.id = o."staffId"
+       LEFT JOIN profiles sp    ON sp.user_id = su.id
+       LEFT JOIN departments sd ON sd.id = sp.department_id
+       LEFT JOIN users mu       ON mu.id = o."managerId"
        LEFT JOIN profiles mp ON mp.user_id = mu.id
        WHERE o.id = $1`,
       [id],
@@ -175,7 +178,22 @@ export async function GET(
         ? {
             id: observation.staff_id,
             email: observation.staff_email,
-            profile: { fullName: observation.staff_name },
+            profile: {
+              fullName: observation.staff_name,
+              departmentId: observation.staff_department_id,
+              department: observation.staff_department_id
+                ? {
+                    id: observation.staff_department_id,
+                    name: observation.staff_department_name,
+                  }
+                : null,
+            },
+          }
+        : null,
+      unit: observation.staff_department_id
+        ? {
+            id: observation.staff_department_id,
+            name: observation.staff_department_name,
           }
         : null,
       manager: observation.manager_id

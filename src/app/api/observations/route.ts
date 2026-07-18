@@ -58,6 +58,8 @@ export async function GET(req: Request) {
          su.id           AS staff_id,
          su.email        AS staff_email,
          sp.full_name    AS staff_full_name,
+         sp.department_id AS staff_department_id,
+         sd.name         AS staff_department_name,
          mu.id           AS manager_id,
          mu.email        AS manager_email,
          mp.full_name    AS manager_full_name,
@@ -66,6 +68,7 @@ export async function GET(req: Request) {
        FROM observations o
        LEFT JOIN users su            ON su.id = o."staffId"
        LEFT JOIN profiles sp         ON sp.user_id = su.id
+       LEFT JOIN departments sd      ON sd.id = sp.department_id
        LEFT JOIN users mu            ON mu.id = o."managerId"
        LEFT JOIN profiles mp         ON mp.user_id = mu.id
        LEFT JOIN rubric_templates rt ON rt.id = o.template_id
@@ -97,7 +100,13 @@ export async function GET(req: Request) {
         ? {
             id: o.staff_id,
             email: o.staff_email,
-            profile: { fullName: o.staff_full_name },
+            profile: {
+              fullName: o.staff_full_name,
+              departmentId: o.staff_department_id,
+              department: o.staff_department_id
+                ? { id: o.staff_department_id, name: o.staff_department_name }
+                : null,
+            },
           }
         : null,
       manager: o.manager_id
@@ -106,6 +115,9 @@ export async function GET(req: Request) {
             email: o.manager_email,
             profile: { fullName: o.manager_full_name },
           }
+        : null,
+      unit: o.staff_department_id
+        ? { id: o.staff_department_id, name: o.staff_department_name }
         : null,
       rubric: o.rubric_id ? { id: o.rubric_id, name: o.rubric_name } : null,
       answers: answers
