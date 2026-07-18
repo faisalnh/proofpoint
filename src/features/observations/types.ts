@@ -69,3 +69,60 @@ export interface IncompleteObservationIndicator {
   indicatorId: string;
   indicatorName: string;
 }
+
+export interface PersonSummary {
+  id: string;
+  email: string;
+  fullName: string | null;
+}
+
+export interface ObservationListItem {
+  id: string;
+  title: string | null;
+  status: ObservationStatus;
+  staff: PersonSummary;
+  manager: PersonSummary | null;
+  department: { id: string; name: string } | null;
+  rubric: { id: string; name: string };
+  createdAt: string;
+  updatedAt: string;
+  observationDate: string | null;
+  dueAt: string | null;
+  submittedAt: string | null;
+  acknowledgedAt: string | null;
+  progress: ObservationProgress | null;
+  isOverdue: boolean;
+  isStale: boolean;
+  nextAction: "continue" | "acknowledge" | "view" | "follow_up";
+}
+
+export interface ObservationSummaryCounts {
+  draft: number;
+  awaitingAcknowledgement: number;
+  completed: number;
+  actionRequired: number;
+  overdue: number;
+  stale: number;
+  completedThisMonth: number;
+}
+
+export interface ObservationListResponse {
+  data: ObservationListItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+  summary: ObservationSummaryCounts;
+}
+
+export interface ObservationSummaryResponse {
+  counts: ObservationSummaryCounts;
+  needsAttention: ObservationListItem[];
+  recent: ObservationListItem[];
+  pipeline: Array<{
+    status: ObservationStatus;
+    count: number;
+  }>;
+}

@@ -34,8 +34,13 @@ export async function GET(
          o."managerId",
          o.template_id     AS "templateId",
          o.status,
+         o.title,
+         o.description,
          o.created_at      AS "createdAt",
          o.updated_at      AS "updatedAt",
+         o.observation_date AS "observationDate",
+         o.due_at          AS "dueAt",
+         o.reopened_at     AS "reopenedAt",
          o.submitted_at    AS "submittedAt",
          o.acknowledged_at AS "acknowledgedAt",
          su.id             AS staff_id,
@@ -203,15 +208,20 @@ export async function GET(
         : null,
     }));
 
-    return NextResponse.json({
+    const observationDetail = {
       id: observation.id,
       staffId: observation.staffId,
       managerId: observation.managerId,
       templateId: observation.templateId,
       rubricId: observation.templateId,
       status: observation.status,
+      title: observation.title,
+      description: observation.description,
       createdAt: observation.createdAt,
       updatedAt: observation.updatedAt,
+      observationDate: observation.observationDate,
+      dueAt: observation.dueAt,
+      reopenedAt: observation.reopenedAt,
       submittedAt: observation.submittedAt,
       acknowledgedAt: observation.acknowledgedAt,
       staff: observation.staff_id
@@ -248,10 +258,17 @@ export async function GET(
         name: rubricName?.name ?? "",
         sections: Object.values(sectionsMap),
       },
-      answers: normalizedAnswers,
+      ...(permissions.canViewResponses ? { answers: normalizedAnswers } : {}),
+      activity: auditTrail,
       updates: auditTrail,
       progress,
+    };
+
+    return NextResponse.json({
+      observation: observationDetail,
       permissions,
+      // Temporary flat aliases for the existing all-in-one page.
+      ...observationDetail,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

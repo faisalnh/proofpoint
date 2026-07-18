@@ -1571,16 +1571,16 @@ None.
 
 - [x] Refactor `GET /api/observations` to paginated summary DTO.
 - [x] Implement `/api/observations/summary`.
-- [x] Add server-derived permissions and progress to the detail response; the final nested `observation` envelope remains pending with the new detail UI.
+- [x] Add server-derived permissions and progress to the stable nested detail response, with temporary flat aliases for the legacy page.
 - [x] Add search, filters, sorting, pagination, progress aggregation, and role-aware summary counts.
 - [ ] Add stable notification link targets after `/observations/[id]` UI exists; linking early would create broken email URLs.
 
 ### Acceptance criteria
 
 - [x] List endpoint contains no full answers.
-- [ ] Filtering and pagination passed local database-backed smoke tests for manager and admin/director sessions, but still require automated integration coverage for every role and filter combination.
+- [x] Filtering and pagination pass automated database-backed integration coverage for admin, director, manager, and staff role scopes and every documented filter.
 - [x] Detail API excludes draft answers for staff/director.
-- [ ] Summary counts passed local database-backed smoke tests for manager and admin/director sessions, but still require automated role integration tests.
+- [x] Summary counts pass automated database-backed integration coverage for admin, director, manager, and staff role scopes.
 
 ### Dependencies
 
@@ -1924,7 +1924,7 @@ Database snapshot before migration:
 Not yet completed:
 
 - Apply the tested migrations to a staging database and repeat record-count/API verification before production deployment.
-- Database-backed Phase 1 integration tests across admin/director/manager/staff roles and the final nested detail response envelope.
+- Stable notification link targets after the `/observations/[id]` UI exists.
 - New overview/list/detail/editor/wizard routes and legacy page removal.
 - Admin reopen/reassign endpoints and creation notification timing changes.
 
@@ -1964,6 +1964,25 @@ Deployment smoke-test results:
 - `npm run test:observations` passed all seven tests after migration/query fixes.
 - `npx tsc --noEmit --pretty false` passed.
 - Final container logs contained no application/database errors after the successful smoke-test run.
+
+### 2026-07-18 — Phase 1 API completion
+
+Completed:
+
+- Added shared list/summary DTOs under `src/features/observations/types.ts`.
+- Extracted `queryObservationSummary` into the shared server query layer so list and summary routes/tests use identical role-scoping rules.
+- Changed `GET /api/observations/[id]` to return the stable `{ observation, permissions }` envelope while retaining temporary flat aliases for the legacy page.
+- Ensured draft detail responses omit the `answers` property entirely when `canViewResponses` is false.
+- Added missing normalized detail metadata: title, description, observation date, due date, reopened date, and activity.
+- Updated the legacy observation page to prefer the nested `observation` payload.
+- Added database-backed integration fixtures covering admin, director, manager, and staff visibility; all documented list filters; pagination; sorting; draft progress privacy; list answer exclusion; summary deltas; attention/recent limits; and pipeline counts.
+- Added `npm run test:observations:integration`; the suite loads `.env`, creates uniquely prefixed fixtures, and removes them after execution.
+
+Validation completed:
+
+- `npm run test:observations` — 7 tests passed.
+- `npm run test:observations:integration` — 1 database-backed integration test passed.
+- `npx tsc --noEmit --pretty false` — passed.
 
 Issues found and fixed during deployment testing:
 

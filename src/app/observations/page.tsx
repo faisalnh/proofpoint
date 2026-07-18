@@ -646,7 +646,8 @@ export default function ObservationsPage() {
     try {
       const res = await fetch(`/api/observations/${id}`);
       if (!res.ok) return;
-      setSelected(await res.json());
+      const json = await res.json();
+      setSelected(json.observation ?? json);
     } catch (err) {
       console.error("loadDetail error:", err);
     } finally {

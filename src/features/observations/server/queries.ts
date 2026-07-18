@@ -1,7 +1,20 @@
 import { query } from "@/lib/db";
-import type { ObservationListQuery } from "../schemas";
-import type { ObservationActor, ObservationProgress, ObservationStatus } from "../types";
-import { OBSERVATION_STALE_DAYS } from "../config";
+import {
+  observationListQuerySchema,
+  type ObservationListQuery,
+} from "../schemas";
+import type {
+  ObservationActor,
+  ObservationListItem,
+  ObservationListResponse,
+  ObservationStatus,
+  ObservationSummaryResponse,
+} from "../types";
+import {
+  OBSERVATION_ATTENTION_LIMIT,
+  OBSERVATION_RECENT_LIMIT,
+  OBSERVATION_STALE_DAYS,
+} from "../config";
 
 interface ObservationListRow {
   id: string;
@@ -46,44 +59,8 @@ interface ObservationCountRow {
   completed_this_month: number | string;
 }
 
-export interface ObservationListItemDto {
-  id: string;
-  title: string | null;
-  status: ObservationStatus;
-  staff: { id: string; email: string; fullName: string | null };
-  manager: { id: string; email: string; fullName: string | null } | null;
-  department: { id: string; name: string } | null;
-  rubric: { id: string; name: string };
-  createdAt: string;
-  updatedAt: string;
-  observationDate: string | null;
-  dueAt: string | null;
-  submittedAt: string | null;
-  acknowledgedAt: string | null;
-  progress: ObservationProgress | null;
-  isOverdue: boolean;
-  isStale: boolean;
-  nextAction: "continue" | "acknowledge" | "view" | "follow_up";
-}
-
-export interface ObservationListResult {
-  data: ObservationListItemDto[];
-  pagination: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-  };
-  summary: {
-    draft: number;
-    awaitingAcknowledgement: number;
-    completed: number;
-    actionRequired: number;
-    overdue: number;
-    stale: number;
-    completedThisMonth: number;
-  };
-}
+export type ObservationListItemDto = ObservationListItem;
+export type ObservationListResult = ObservationListResponse;
 
 const statusExpression = `CASE
   WHEN o.status::text = 'pending' THEN 'draft'
@@ -231,7 +208,7 @@ function sortSql(sort: ObservationListQuery["sort"]): string {
   }
 }
 
-function mapListItem(actor: ObservationActor, row: ObservationListRow): ObservationListItemDto {
+function mapListItem(actor: ObservationActor, row: ObservationListRow): ObservationListItem {
   const requiredAnswered = toNumber(row.required_answered);
   const requiredTotal = toNumber(row.required_total);
   const optionalAnswered = toNumber(row.optional_answered);
@@ -252,7 +229,7 @@ function mapListItem(actor: ObservationActor, row: ObservationListRow): Observat
               : Math.round((requiredAnswered / requiredTotal) * 100),
         };
 
-  let nextAction: ObservationListItemDto["nextAction"] = "view";
+  let nextAction: ObservationListItem["nextAction"] = "view";
   if (row.manager_id === actor.id && row.status === "draft") nextAction = "continue";
   else if (row.staff_id === actor.id && row.status === "submitted") nextAction = "acknowledge";
   else if (row.action_required) nextAction = "follow_up";
@@ -285,7 +262,7 @@ function mapListItem(actor: ObservationActor, row: ObservationListRow): Observat
 export async function queryObservationList(
   actor: ObservationActor,
   input: ObservationListQuery,
-): Promise<ObservationListResult> {
+): Promise<ObservationListResponse> {
   const params: unknown[] = [];
   const { whereSql, actionExpression } = buildListFilters(actor, input, params);
   params.push(input.pageSize, (input.page - 1) * input.pageSize);
@@ -432,5 +409,37 @@ export async function queryObservationList(
       stale: counts ? toNumber(counts.stale) : 0,
       completedThisMonth: counts ? toNumber(counts.completed_this_month) : 0,
     },
+  };
+}
+
+export async function queryObservationSummary(
+  actor: ObservationActor,
+): Promise<ObservationSummaryResponse> {
+  const base = observationListQuerySchema.parse({ page: 1, pageSize: 10 });
+  const [summaryResult, needsAttentionResult, recentResult] = await Promise.all([
+    queryObservationList(actor, base),
+    queryObservationList(actor, {
+      ...base,
+      actionRequired: "true",
+      sort: "due_asc",
+    }),
+    queryObservationList(actor, {
+      ...base,
+      sort: "updated_desc",
+    }),
+  ]);
+
+  return {
+    counts: summaryResult.summary,
+    needsAttention: needsAttentionResult.data.slice(0, OBSERVATION_ATTENTION_LIMIT),
+    recent: recentResult.data.slice(0, OBSERVATION_RECENT_LIMIT),
+    pipeline: [
+      { status: "draft", count: summaryResult.summary.draft },
+      {
+        status: "submitted",
+        count: summaryResult.summary.awaitingAcknowledgement,
+      },
+      { status: "acknowledged", count: summaryResult.summary.completed },
+    ],
   };
 }
