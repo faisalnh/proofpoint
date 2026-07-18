@@ -18,7 +18,7 @@ export async function notifyObservationCreated(
   staffEmail:     string,
   staffName:      string,
   rubricName:     string,
-  _observationId: string
+  observationId: string
 ) {
   return sendEmail({
     to:      staffEmail,
@@ -31,7 +31,7 @@ export async function notifyObservationCreated(
         <tr><td style="padding:6px 0;color:#555;width:120px;">Rubric</td>
             <td style="font-weight:bold;">${esc(rubricName)}</td></tr>
       </table>
-      <a href="${BASE_URL}/observations"
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}"
          style="display:inline-block;background:#16a34a;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
         Lihat Observation
       </a>
@@ -45,7 +45,7 @@ export async function notifyObservationSubmitted(
   staffEmail:     string,
   staffName:      string,
   rubricName:     string,
-  _observationId: string
+  observationId: string
 ) {
   return sendEmail({
     to:      staffEmail,
@@ -58,7 +58,7 @@ export async function notifyObservationSubmitted(
         <tr><td style="padding:6px 0;color:#555;width:120px;">Rubric</td>
             <td style="font-weight:bold;">${esc(rubricName)}</td></tr>
       </table>
-      <a href="${BASE_URL}/observations"
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}"
          style="display:inline-block;background:#2563eb;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
         Lihat dan Acknowledge
       </a>
@@ -73,7 +73,7 @@ export async function notifyManagerObservationAcknowledged(
   staffName:      string,
   managerName:    string,
   rubricName:     string,
-  _observationId: string
+  observationId: string
 ) {
   return sendEmail({
     to:      managerEmail,
@@ -90,7 +90,7 @@ export async function notifyManagerObservationAcknowledged(
         <tr><td style="padding:6px 0;color:#555;">Status</td>
             <td style="font-weight:bold;color:#16a34a;">Acknowledged ✅</td></tr>
       </table>
-      <a href="${BASE_URL}/observations"
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}"
          style="display:inline-block;background:#7c3aed;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
         Lihat Detail
       </a>
@@ -105,7 +105,7 @@ export async function notifyObservationAcknowledged(
   staffName:      string,
   managerName:    string,
   rubricName:     string,
-  _observationId: string
+  observationId: string
 ) {
   return sendEmail({
     to:      adminEmail,
@@ -121,7 +121,7 @@ export async function notifyObservationAcknowledged(
         <tr><td style="padding:6px 0;color:#555;">Rubric</td>
             <td style="font-weight:bold;">${esc(rubricName)}</td></tr>
       </table>
-      <a href="${BASE_URL}/observations"
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}"
          style="display:inline-block;background:#7c3aed;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
         Lihat Detail
       </a>

@@ -6,11 +6,111 @@ import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { query, queryOne } from "@/lib/db";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
+import { normalizeObservationStatus } from "@/features/observations/server/lifecycle";
 import { calculateObservationProgress } from "@/features/observations/server/validation";
 import type {
+  ObservationDetail,
+  ObservationDetailResponse,
   ObservationIndicatorForProgress,
   ObservationQuestionType,
+  ObservationRubricSection,
+  ObservationStatus,
+  ObservationStatusInput,
 } from "@/features/observations/types";
+
+interface ObservationRow {
+  id: string;
+  staffId: string;
+  managerId: string | null;
+  templateId: string;
+  status: ObservationStatusInput;
+  title: string | null;
+  description: string | null;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  observationDate: Date | string | null;
+  dueAt: Date | string | null;
+  reopenedAt: Date | string | null;
+  submittedAt: Date | string | null;
+  acknowledgedAt: Date | string | null;
+  staff_id: string | null;
+  staff_email: string | null;
+  staff_name: string | null;
+  staff_department_id: string | null;
+  staff_department_name: string | null;
+  manager_id: string | null;
+  manager_email: string | null;
+  manager_name: string | null;
+}
+
+interface RubricSectionRow {
+  section_id: string;
+  section_name: string;
+  weight: number | string | null;
+  section_order: number | null;
+  indicator_id: string | null;
+  indicator_name: string | null;
+  indicator_description: string | null;
+  evidence_guidance: string | null;
+  indicator_order: number | null;
+  question_type: string | null;
+  score_options: unknown;
+  is_required: boolean | null;
+}
+
+interface AnswerRow {
+  id: string;
+  indicator_id: string;
+  observation_id: string;
+  score: number | null;
+  note: string | null;
+  evidence: string | null;
+  text_value: string | null;
+  selected_option: string | null;
+  selected_options: unknown;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface AuditRow {
+  id: string;
+  statusFrom: string | null;
+  statusTo: string;
+  eventType: string;
+  notes: string | null;
+  createdAt: Date | string;
+  updater_id: string | null;
+  updater_email: string | null;
+  updater_name: string | null;
+}
+
+function serializeDate(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function serializeNullableDate(value: Date | string | null): string | null {
+  return value ? serializeDate(value) : null;
+}
+
+function observationStatus(value: string): ObservationStatus {
+  return normalizeObservationStatus(value as ObservationStatusInput);
+}
+
+function questionType(value: string | null): ObservationQuestionType {
+  return value === "TEXT" || value === "CHOICE" ? value : "SCALE";
+}
+
+function stringOptions(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((option): option is string => typeof option === "string")
+    : [];
+}
+
+function hasIndicator(
+  row: RubricSectionRow,
+): row is RubricSectionRow & { indicator_id: string; indicator_name: string } {
+  return Boolean(row.indicator_id && row.indicator_name);
+}
 
 export async function GET(
   _request: NextRequest,
@@ -23,11 +123,11 @@ export async function GET(
 
     const user = {
       id: session.user.id as string,
-      roles: ((session.user as any).roles ?? []) as string[],
+      roles: ((session.user as { roles?: string[] }).roles ?? []) as string[],
     };
     const { id } = await params;
 
-    const observation = (await queryOne(
+    const observation = await queryOne<ObservationRow>(
       `SELECT
          o.id,
          o."staffId",
@@ -59,7 +159,7 @@ export async function GET(
        LEFT JOIN profiles mp ON mp.user_id = mu.id
        WHERE o.id = $1`,
       [id],
-    )) as any;
+    );
 
     if (!observation)
       return NextResponse.json(
@@ -77,7 +177,7 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
     // ── Rubric sections + indicators ──────────────────────────────────────────
-    const rubricSections = (await query(
+    const rubricSections = await query<RubricSectionRow>(
       `SELECT
          rs.id             AS section_id,
          rs.name           AS section_name,
@@ -96,62 +196,60 @@ export async function GET(
        WHERE rs.template_id = $1
        ORDER BY rs.sort_order ASC, ri.sort_order ASC`,
       [observation.templateId],
-    )) as any[];
+    );
 
-    const rubricName = (await queryOne(
+    const rubricName = await queryOne<{ name: string }>(
       `SELECT name FROM rubric_templates WHERE id = $1`,
       [observation.templateId],
-    )) as any;
+    );
 
-    const sectionsMap: Record<string, any> = {};
+    const sectionsMap: Record<string, ObservationRubricSection> = {};
     for (const row of rubricSections) {
       if (!sectionsMap[row.section_id]) {
         sectionsMap[row.section_id] = {
           id: row.section_id,
           name: row.section_name,
-          weight: row.weight,
-          sort_order: row.section_order,
+          weight: row.weight == null ? null : Number(row.weight),
+          sortOrder: Number(row.section_order ?? 0),
           indicators: [],
         };
       }
       if (row.indicator_id) {
         sectionsMap[row.section_id].indicators.push({
           id: row.indicator_id,
-          name: row.indicator_name,
+          name: row.indicator_name ?? "Untitled indicator",
           description: row.indicator_description,
           evidenceGuidance: row.evidence_guidance,
-          sortOrder: row.indicator_order,
-          questionType: row.question_type ?? "SCALE",
-          scoreOptions: row.score_options ?? [],
+          sortOrder: Number(row.indicator_order ?? 0),
+          questionType: questionType(row.question_type),
+          scoreOptions: stringOptions(row.score_options),
           isRequired: row.is_required ?? true,
-          // Temporary legacy aliases for the existing all-in-one page.
-          sort_order: row.indicator_order,
-          question_type: row.question_type ?? "SCALE",
-          score_options: row.score_options ?? [],
         });
       }
     }
 
     // ── Answers ───────────────────────────────────────────────────────────────
     const answers = permissions.canViewResponses
-      ? ((await query(
+      ? await query<AnswerRow>(
           `SELECT * FROM observation_answers WHERE observation_id = $1`,
           [id],
-        )) as any[])
+        )
       : [];
 
-    const normalizedAnswers = answers.map((a: any) => ({
-      id: a.id,
-      indicatorId: a.indicator_id,
-      observationId: a.observation_id,
-      score: a.score,
-      note: a.note,
-      evidence: a.evidence,
-      textValue: a.text_value ?? null,
-      selectedOption: a.selected_option ?? null,
-      selectedOptions: a.selected_options ?? null,
-      createdAt: a.created_at,
-      updatedAt: a.updated_at,
+    const normalizedAnswers = answers.map((answer) => ({
+      id: answer.id,
+      indicatorId: answer.indicator_id,
+      observationId: answer.observation_id,
+      score: answer.score,
+      note: answer.note,
+      evidence: answer.evidence,
+      textValue: answer.text_value,
+      selectedOption: answer.selected_option,
+      selectedOptions: stringOptions(answer.selected_options).length
+        ? stringOptions(answer.selected_options)
+        : null,
+      createdAt: serializeDate(answer.created_at),
+      updatedAt: serializeDate(answer.updated_at),
     }));
 
     const answersByIndicator = new Map(
@@ -159,15 +257,15 @@ export async function GET(
     );
     const progressIndicators: ObservationIndicatorForProgress[] =
       rubricSections
-        .filter((row) => row.indicator_id)
+        .filter(hasIndicator)
         .map((row) => ({
           id: row.indicator_id,
           name: row.indicator_name,
           sectionId: row.section_id,
           sectionName: row.section_name,
-          questionType: (row.question_type ?? "SCALE") as ObservationQuestionType,
+          questionType: questionType(row.question_type),
           isRequired: row.is_required ?? true,
-          scoreOptions: row.score_options ?? [],
+          scoreOptions: stringOptions(row.score_options),
           answer: answersByIndicator.get(row.indicator_id) ?? null,
         }));
     const progress = permissions.canViewResponses
@@ -175,11 +273,12 @@ export async function GET(
       : null;
 
     // ── Audit trail (Milestone 5 AC: manager/admin can see acknowledgement status) ──
-    const auditRows = (await query(
+    const auditRows = await query<AuditRow>(
       `SELECT
          ou.id,
          ou.status_from  AS "statusFrom",
          ou.status_to    AS "statusTo",
+         ou.event_type   AS "eventType",
          ou.notes,
          ou.created_at   AS "createdAt",
          u.id            AS updater_id,
@@ -191,65 +290,61 @@ export async function GET(
        WHERE ou.observation_id = $1
        ORDER BY ou.created_at ASC`,
       [id],
-    )) as any[];
+    );
 
-    const auditTrail = auditRows.map((row: any) => ({
+    const auditTrail = auditRows.map((row) => ({
       id: row.id,
-      statusFrom: row.statusFrom,
-      statusTo: row.statusTo,
+      eventType: row.eventType,
+      statusFrom: row.statusFrom ? observationStatus(row.statusFrom) : null,
+      statusTo: observationStatus(row.statusTo),
       notes: row.notes,
-      createdAt: row.createdAt,
+      createdAt: serializeDate(row.createdAt),
       updatedBy: row.updater_id
         ? {
             id: row.updater_id,
-            email: row.updater_email,
+            email: row.updater_email ?? "",
             profile: { fullName: row.updater_name },
           }
         : null,
     }));
 
-    const observationDetail = {
-      id: observation.id,
-      staffId: observation.staffId,
-      managerId: observation.managerId,
-      templateId: observation.templateId,
-      rubricId: observation.templateId,
-      status: observation.status,
+    const observationDetail: ObservationDetail = {
+      id: String(observation.id),
+      staffId: String(observation.staffId),
+      managerId: observation.managerId ? String(observation.managerId) : null,
+      templateId: String(observation.templateId),
+      status: normalizeObservationStatus(
+        observation.status,
+        observation.acknowledgedAt,
+      ),
       title: observation.title,
       description: observation.description,
-      createdAt: observation.createdAt,
-      updatedAt: observation.updatedAt,
-      observationDate: observation.observationDate,
-      dueAt: observation.dueAt,
-      reopenedAt: observation.reopenedAt,
-      submittedAt: observation.submittedAt,
-      acknowledgedAt: observation.acknowledgedAt,
+      createdAt: serializeDate(observation.createdAt),
+      updatedAt: serializeDate(observation.updatedAt),
+      observationDate: serializeNullableDate(observation.observationDate),
+      dueAt: serializeNullableDate(observation.dueAt),
+      reopenedAt: serializeNullableDate(observation.reopenedAt),
+      submittedAt: serializeNullableDate(observation.submittedAt),
+      acknowledgedAt: serializeNullableDate(observation.acknowledgedAt),
       staff: observation.staff_id
         ? {
             id: observation.staff_id,
-            email: observation.staff_email,
+            email: observation.staff_email ?? "",
             profile: {
               fullName: observation.staff_name,
-              departmentId: observation.staff_department_id,
               department: observation.staff_department_id
                 ? {
                     id: observation.staff_department_id,
-                    name: observation.staff_department_name,
+                    name: observation.staff_department_name ?? "Unassigned",
                   }
                 : null,
             },
           }
         : null,
-      unit: observation.staff_department_id
-        ? {
-            id: observation.staff_department_id,
-            name: observation.staff_department_name,
-          }
-        : null,
       manager: observation.manager_id
         ? {
             id: observation.manager_id,
-            email: observation.manager_email,
+            email: observation.manager_email ?? "",
             profile: { fullName: observation.manager_name },
           }
         : null,
@@ -260,16 +355,14 @@ export async function GET(
       },
       ...(permissions.canViewResponses ? { answers: normalizedAnswers } : {}),
       activity: auditTrail,
-      updates: auditTrail,
       progress,
     };
 
-    return NextResponse.json({
+    const response: ObservationDetailResponse = {
       observation: observationDetail,
       permissions,
-      // Temporary flat aliases for the existing all-in-one page.
-      ...observationDetail,
-    });
+    };
+    return NextResponse.json(response);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("GET /api/observations/[id] error:", error);

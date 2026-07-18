@@ -1573,7 +1573,7 @@ None.
 - [x] Implement `/api/observations/summary`.
 - [x] Add server-derived permissions and progress to the stable nested detail response, with temporary flat aliases for the legacy page.
 - [x] Add search, filters, sorting, pagination, progress aggregation, and role-aware summary counts.
-- [ ] Add stable notification link targets after `/observations/[id]` UI exists; linking early would create broken email URLs.
+- [x] Add stable notification link targets after `/observations/[id]` UI exists.
 
 ### Acceptance criteria
 
@@ -1592,20 +1592,20 @@ Phase 0.
 
 ### Work
 
-- Build `/observations` overview.
-- Build `/observations/all` list.
-- Add URL-based filters.
-- Add responsive cards and desktop table.
-- Update header nested-route active state.
-- Add mobile global navigation.
+- [x] Build `/observations` overview.
+- [x] Build `/observations/all` list.
+- [x] Add URL-based filters.
+- [x] Add responsive cards and desktop table.
+- [x] Update header nested-route active state.
+- [x] Add mobile global navigation.
 
 ### Acceptance criteria
 
-- Users can identify action-required items from overview.
-- Every list item navigates to a stable URL.
-- Filters persist through reload.
-- No fixed five-column master/detail layout remains on the list route.
-- Mobile users can navigate to and within Observations.
+- [x] Users can identify action-required items from overview.
+- [x] Every list item navigates to a stable URL.
+- [x] Filters persist through reload.
+- [x] No fixed five-column master/detail layout remains on the list route.
+- [x] Mobile users can navigate to and within Observations.
 
 ### Dependencies
 
@@ -1924,7 +1924,7 @@ Database snapshot before migration:
 Not yet completed:
 
 - Apply the tested migrations to a staging database and repeat record-count/API verification before production deployment.
-- Stable notification link targets after the `/observations/[id]` UI exists.
+- Interactive browser smoke testing for the new Phase 2 routes when the shared Chrome automation profile is available.
 - New overview/list/detail/editor/wizard routes and legacy page removal.
 - Admin reopen/reassign endpoints and creation notification timing changes.
 
@@ -1983,6 +1983,29 @@ Validation completed:
 - `npm run test:observations` — 7 tests passed.
 - `npm run test:observations:integration` — 1 database-backed integration test passed.
 - `npx tsc --noEmit --pretty false` — passed.
+
+### 2026-07-18 — Phase 2 overview and list workspace
+
+Completed:
+
+- Replaced the legacy `/observations` master/detail page with a role-aware overview containing summary cards, pipeline distribution, needs-attention records, recent observations, and role-specific actions.
+- Added `/observations/all` with URL-backed search, status/department/manager/form/date/action/overdue filters, sorting, page-size selection, and pagination.
+- Added responsive mobile observation cards and the full desktop table contract.
+- Added shared React Query keys/fetchers, strict client DTOs, status metadata, formatting utilities, URL filter state, and reusable observation components under `src/features/observations/`.
+- Added loading and error boundaries for the observation route group.
+- Added `/observations/[observationId]` as a stable privacy-safe detail shell so list and notification links do not lead to broken URLs before Phase 3.
+- Preserved the legacy creation/runtime page temporarily at `/observations/new` until the Phase 5 wizard and Phase 4 editor replace it.
+- Updated observation email links to target `/observations/[observationId]`.
+- Updated the global header so nested observation routes remain active and mobile users receive a role-aware navigation Sheet.
+
+Validation completed:
+
+- `npx tsc --noEmit --pretty false` — passed.
+- Targeted ESLint for all new Phase 2 files and `Header.tsx` — passed with no warnings.
+- `npm run test:observations` — 7 tests passed.
+- `npm run test:observations:integration` — 1 database-backed integration test passed.
+- `npm run build` — production build passed and generated `/observations`, `/observations/all`, `/observations/new`, and `/observations/[observationId]`.
+- Interactive browser validation was not run because the shared Chrome automation profile was locked by another browser process.
 
 Issues found and fixed during deployment testing:
 

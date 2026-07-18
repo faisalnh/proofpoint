@@ -59,8 +59,7 @@ interface ObservationCountRow {
   completed_this_month: number | string;
 }
 
-export type ObservationListItemDto = ObservationListItem;
-export type ObservationListResult = ObservationListResponse;
+
 
 const statusExpression = `CASE
   WHEN o.status::text = 'pending' THEN 'draft'

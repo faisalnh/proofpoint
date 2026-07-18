@@ -126,3 +126,87 @@ export interface ObservationSummaryResponse {
     count: number;
   }>;
 }
+
+export interface ObservationDetailPerson {
+  id: string;
+  email: string;
+  profile: {
+    fullName: string | null;
+    department?: { id: string; name: string } | null;
+  };
+}
+
+export interface ObservationAnswer {
+  id: string;
+  indicatorId: string;
+  observationId: string;
+  score: number | null;
+  note: string | null;
+  evidence: string | null;
+  textValue: string | null;
+  selectedOption: string | null;
+  selectedOptions: string[] | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ObservationRubricIndicator {
+  id: string;
+  name: string;
+  description: string | null;
+  evidenceGuidance: string | null;
+  sortOrder: number;
+  questionType: ObservationQuestionType;
+  scoreOptions: string[];
+  isRequired: boolean;
+}
+
+export interface ObservationRubricSection {
+  id: string;
+  name: string;
+  weight: number | null;
+  sortOrder: number;
+  indicators: ObservationRubricIndicator[];
+}
+
+export interface ObservationActivityEntry {
+  id: string;
+  eventType: string;
+  statusFrom: ObservationStatus | null;
+  statusTo: ObservationStatus;
+  notes: string | null;
+  createdAt: string;
+  updatedBy: ObservationDetailPerson | null;
+}
+
+export interface ObservationDetail {
+  id: string;
+  staffId: string;
+  managerId: string | null;
+  templateId: string;
+  status: ObservationStatus;
+  title: string | null;
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+  observationDate: string | null;
+  dueAt: string | null;
+  reopenedAt: string | null;
+  submittedAt: string | null;
+  acknowledgedAt: string | null;
+  staff: ObservationDetailPerson | null;
+  manager: ObservationDetailPerson | null;
+  rubric: {
+    id: string;
+    name: string;
+    sections: ObservationRubricSection[];
+  };
+  answers?: ObservationAnswer[];
+  activity: ObservationActivityEntry[];
+  progress: ObservationProgress | null;
+}
+
+export interface ObservationDetailResponse {
+  observation: ObservationDetail;
+  permissions: ObservationPermissions;
+}

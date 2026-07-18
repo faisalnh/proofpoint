@@ -1,0 +1,104 @@
+import type { ObservationListQuery } from "../schemas";
+import type {
+  ObservationDetailResponse,
+  ObservationListResponse,
+  ObservationSummaryResponse,
+} from "../types";
+
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed with status ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export function observationListSearchParams(filters: ObservationListQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return params;
+}
+
+export function fetchObservationList(filters: ObservationListQuery) {
+  return getJson<ObservationListResponse>(
+    `/api/observations?${observationListSearchParams(filters).toString()}`,
+  );
+}
+
+export function fetchObservationSummary() {
+  return getJson<ObservationSummaryResponse>("/api/observations/summary");
+}
+
+export function fetchObservationDetail(id: string) {
+  return getJson<ObservationDetailResponse>(`/api/observations/${id}`);
+}
+
+async function patchObservationTransition(id: string, action: string): Promise<void> {
+  const response = await fetch(`/api/observations/${id}/${action}`, {
+    method: "PATCH",
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed with status ${response.status}`);
+  }
+}
+
+export function submitObservation(id: string): Promise<void> {
+  return patchObservationTransition(id, "submit");
+}
+
+export function acknowledgeObservation(id: string): Promise<void> {
+  return patchObservationTransition(id, "acknowledge");
+}
+
+export function reopenObservation(id: string): Promise<void> {
+  return patchObservationTransition(id, "reopen");
+}
+
+export interface ObservationFilterOptions {
+  departments: Array<{ id: string; name: string }>;
+  managers: Array<{ id: string; email: string; fullName: string | null }>;
+  rubrics: Array<{ id: string; name: string }>;
+}
+
+export async function fetchObservationFilterOptions(
+  includeDepartments: boolean,
+  includeManagers: boolean,
+): Promise<ObservationFilterOptions> {
+  const [departmentResponse, managerResponse, rubricResponse] = await Promise.all([
+    includeDepartments ? fetch("/api/departments") : Promise.resolve(null),
+    includeManagers ? fetch("/api/managers") : Promise.resolve(null),
+    fetch("/api/rubrics?templateType=CLASSROOM_OBSERVATION"),
+  ]);
+
+  if (departmentResponse && !departmentResponse.ok) throw new Error("Failed to load departments");
+  if (managerResponse && !managerResponse.ok) throw new Error("Failed to load managers");
+  if (!rubricResponse.ok) throw new Error("Failed to load observation forms");
+
+  const departmentsBody = departmentResponse
+    ? ((await departmentResponse.json()) as { data?: Array<{ id: string; name: string }> })
+    : null;
+  const managersBody = managerResponse
+    ? ((await managerResponse.json()) as Array<{
+        id: string;
+        email: string;
+        profile?: { fullName: string | null };
+      }>)
+    : [];
+  const rubricsBody = (await rubricResponse.json()) as {
+    data?: Array<{ id: string; name: string }>;
+  };
+
+  return {
+    departments: departmentsBody?.data ?? [],
+    managers: managersBody.map((manager) => ({
+      id: manager.id,
+      email: manager.email,
+      fullName: manager.profile?.fullName ?? null,
+    })),
+    rubrics: rubricsBody.data ?? [],
+  };
+}

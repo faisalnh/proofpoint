@@ -9,6 +9,21 @@ import {
 } from "./validation";
 import type { ObservationIndicatorForProgress } from "../types";
 import { parseObservationListQuery } from "../schemas";
+import {
+  getObservationAgeStart,
+  getObservationPrimaryAction,
+  getObservationStageTimestamp,
+  shouldShowObservationResponses,
+  sortObservationActivity,
+} from "../detailPresentation";
+import type {
+  ObservationActivityEntry,
+  ObservationPermissions,
+} from "../types";
+import {
+  acknowledgeObservation,
+  reopenObservation,
+} from "../api/queries";
 
 const draft = { status: "draft" as const, staffId: "staff", managerId: "manager" };
 
@@ -45,6 +60,67 @@ test("a manager who is the subject receives subject permissions", () => {
   assert.equal(permissions.canViewRecord, true);
   assert.equal(permissions.canViewResponses, false);
   assert.equal(permissions.canEdit, false);
+});
+
+test("detail permissions cover the role and lifecycle action matrix", () => {
+  const records = {
+    draft: { status: "draft" as const, staffId: "staff", managerId: "manager" },
+    submitted: {
+      status: "submitted" as const,
+      staffId: "staff",
+      managerId: "manager",
+    },
+    acknowledged: {
+      status: "acknowledged" as const,
+      staffId: "staff",
+      managerId: "manager",
+    },
+  };
+
+  const managerDraft = getObservationPermissions(
+    { id: "manager", roles: ["manager"] },
+    records.draft,
+  );
+  assert.equal(managerDraft.canSubmit, true);
+  assert.equal(managerDraft.canViewResponses, true);
+
+  const staffDraft = getObservationPermissions(
+    { id: "staff", roles: ["staff"] },
+    records.draft,
+  );
+  assert.equal(staffDraft.canViewRecord, true);
+  assert.equal(staffDraft.canViewResponses, false);
+  assert.equal(staffDraft.canAcknowledge, false);
+
+  const staffSubmitted = getObservationPermissions(
+    { id: "staff", roles: ["staff"] },
+    records.submitted,
+  );
+  assert.equal(staffSubmitted.canViewResponses, true);
+  assert.equal(staffSubmitted.canAcknowledge, true);
+
+  const directorDraft = getObservationPermissions(
+    { id: "director", roles: ["director"] },
+    records.draft,
+  );
+  const directorSubmitted = getObservationPermissions(
+    { id: "director", roles: ["director"] },
+    records.submitted,
+  );
+  assert.equal(directorDraft.canViewResponses, false);
+  assert.equal(directorSubmitted.canViewResponses, true);
+
+  const adminSubmitted = getObservationPermissions(
+    { id: "admin", roles: ["admin"] },
+    records.submitted,
+  );
+  const adminCompleted = getObservationPermissions(
+    { id: "admin", roles: ["admin"] },
+    records.acknowledged,
+  );
+  assert.equal(adminSubmitted.canReopen, true);
+  assert.equal(adminCompleted.canReopen, true);
+  assert.equal(adminCompleted.canAcknowledge, false);
 });
 
 test("only canonical lifecycle transitions are allowed", () => {
@@ -90,6 +166,126 @@ test("list query parsing falls back for invalid values", () => {
   assert.equal(parsed.pageSize, 20);
   assert.equal(parsed.sort, "updated_desc");
   assert.equal(parsed.overdue, undefined);
+});
+
+test("detail presentation selects the permitted primary action", () => {
+  const base: ObservationPermissions = {
+    canViewRecord: true,
+    canViewResponses: true,
+    canEdit: false,
+    canSubmit: false,
+    canAcknowledge: false,
+    canReopen: false,
+    canReassign: false,
+  };
+
+  assert.equal(getObservationPrimaryAction({ ...base, canSubmit: true }), "submit");
+  assert.equal(
+    getObservationPrimaryAction({ ...base, canAcknowledge: true }),
+    "acknowledge",
+  );
+  assert.equal(getObservationPrimaryAction({ ...base, canReopen: true }), "reopen");
+  assert.equal(getObservationPrimaryAction(base), null);
+});
+
+test("detail privacy uses only server-derived response permission", () => {
+  assert.equal(
+    shouldShowObservationResponses({
+      canViewRecord: true,
+      canViewResponses: false,
+      canEdit: false,
+      canSubmit: false,
+      canAcknowledge: false,
+      canReopen: false,
+      canReassign: false,
+    }),
+    false,
+  );
+});
+
+test("detail lifecycle timestamps reflect reopen and current-stage aging", () => {
+  const observation = {
+    status: "draft" as const,
+    createdAt: "2026-07-01T00:00:00.000Z",
+    reopenedAt: "2026-07-10T00:00:00.000Z",
+    submittedAt: null,
+    acknowledgedAt: null,
+  };
+  assert.equal(
+    getObservationStageTimestamp(observation, "draft"),
+    observation.reopenedAt,
+  );
+  assert.equal(getObservationAgeStart(observation), observation.reopenedAt);
+});
+
+test("detail activity is ordered newest first and supports an empty state", () => {
+  const activity: ObservationActivityEntry[] = [
+    {
+      id: "older",
+      eventType: "submitted",
+      statusFrom: "draft",
+      statusTo: "submitted",
+      notes: null,
+      createdAt: "2026-07-01T00:00:00.000Z",
+      updatedBy: null,
+    },
+    {
+      id: "newer",
+      eventType: "acknowledged",
+      statusFrom: "submitted",
+      statusTo: "acknowledged",
+      notes: null,
+      createdAt: "2026-07-02T00:00:00.000Z",
+      updatedBy: null,
+    },
+  ];
+  assert.deepEqual(sortObservationActivity(activity).map((entry) => entry.id), [
+    "newer",
+    "older",
+  ]);
+  assert.deepEqual(sortObservationActivity([]), []);
+});
+
+test("acknowledge and reopen clients use stable PATCH endpoints", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: Array<{ url: string; method: string | undefined }> = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({ url: String(input), method: init?.method });
+    return new Response(null, { status: 204 });
+  };
+
+  try {
+    await acknowledgeObservation("observation-1");
+    await reopenObservation("observation-1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.deepEqual(requests, [
+    {
+      url: "/api/observations/observation-1/acknowledge",
+      method: "PATCH",
+    },
+    {
+      url: "/api/observations/observation-1/reopen",
+      method: "PATCH",
+    },
+  ]);
+});
+
+test("transition clients surface API errors", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ error: "Not permitted" }), {
+      status: 403,
+      headers: { "content-type": "application/json" },
+    });
+
+  try {
+    await assert.rejects(() => reopenObservation("observation-1"), /Not permitted/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("progress and incomplete required indicators use answer semantics", () => {
