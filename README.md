@@ -129,6 +129,8 @@ The system enforces a strict hierarchy for role availability:
 ## 📚 Documentation
 
 - [README.md](./README.md) - Project overview, setup, and deployment notes
+- [Observation Workspace Revamp](./docs/specs/observation-revamp.md) - Detailed implementation plan for the role-aware Observation experience
+- [Strategic Planning Module](./docs/specs/strategic-planning.md) - Strategic planning module specification
 
 ---
 
