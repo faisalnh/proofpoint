@@ -3,6 +3,9 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { queryOne } from "@/lib/db";
 import { randomUUID } from "crypto";
+import { getObservationPermissions } from "@/features/observations/server/permissions";
+import { isObservationAnswerComplete } from "@/features/observations/server/validation";
+import type { ObservationQuestionType } from "@/features/observations/types";
 
 export async function POST(request: Request) {
   try {
@@ -28,7 +31,8 @@ export async function POST(request: Request) {
 
     // Get observation - use explicit column aliases to avoid camelCase issues
     const observation = (await queryOne(
-      `SELECT id, "managerId" as manager_id, "staffId" as staff_id, status
+      `SELECT id, "managerId" as manager_id, "staffId" as staff_id,
+              template_id, status
        FROM observations WHERE id = $1`,
       [observationId],
     )) as any;
@@ -39,28 +43,38 @@ export async function POST(request: Request) {
         { status: 404 },
       );
 
-    const userRoles = (session.user as any).roles ?? [];
-    const isAdmin = userRoles.includes("admin");
-    const isAssignedManager = observation.manager_id === session.user.id;
+    const userRoles =
+      (session.user as { roles?: string[] }).roles ?? [];
+    const permissions = getObservationPermissions(
+      { id: session.user.id, roles: userRoles },
+      {
+        status: observation.status,
+        staffId: String(observation.staff_id),
+        managerId: observation.manager_id
+          ? String(observation.manager_id)
+          : null,
+      },
+    );
 
-    if (!isAdmin && !isAssignedManager) {
+    if (!permissions.canEdit) {
       return NextResponse.json(
-        { error: "Only the assigned manager can fill observation forms." },
-        { status: 403 },
-      );
-    }
-
-    if (observation.status !== "draft") {
-      return NextResponse.json(
-        { error: "Only draft observations can be edited." },
-        { status: 400 },
+        {
+          error:
+            observation.status === "draft"
+              ? "Only the assigned manager can fill observation forms."
+              : "Only draft observations can be edited.",
+        },
+        { status: observation.status === "draft" ? 403 : 400 },
       );
     }
 
     // Get question_type
     const indicator = (await queryOne(
-      `SELECT id, question_type FROM rubric_indicators WHERE id = $1`,
-      [indicatorId],
+      `SELECT ri.id, ri.question_type, ri.score_options
+       FROM rubric_indicators ri
+       JOIN rubric_sections rs ON rs.id = ri.section_id
+       WHERE ri.id = $1 AND rs.template_id = $2`,
+      [indicatorId, observation.template_id],
     )) as any;
 
     if (!indicator)
@@ -69,7 +83,20 @@ export async function POST(request: Request) {
         { status: 404 },
       );
 
-    const qType = indicator.question_type ?? "SCALE";
+    const qType = (indicator.question_type ?? "SCALE") as ObservationQuestionType;
+    const answerValue = { score, textValue, selectedOption };
+    const isComplete = isObservationAnswerComplete(
+      qType,
+      answerValue,
+      indicator.score_options ?? [],
+    );
+
+    if (!isComplete) {
+      return NextResponse.json(
+        { error: `Invalid ${qType.toLowerCase()} answer value.` },
+        { status: 422 },
+      );
+    }
 
     // Upsert answer
     const existing = (await queryOne(

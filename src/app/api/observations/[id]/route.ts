@@ -5,6 +5,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { query, queryOne } from "@/lib/db";
+import { getObservationPermissions } from "@/features/observations/server/permissions";
+import { calculateObservationProgress } from "@/features/observations/server/validation";
+import type {
+  ObservationIndicatorForProgress,
+  ObservationQuestionType,
+} from "@/features/observations/types";
 
 export async function GET(
   _request: NextRequest,
@@ -56,13 +62,13 @@ export async function GET(
         { status: 404 },
       );
 
-    const isAdmin = user.roles.includes("admin");
-    const isDirector = user.roles.includes("director");
-    // Use String() comparison to avoid UUID vs string type mismatch
-    const isManager = String(observation.managerId) === String(user.id);
-    const isStaff = String(observation.staffId) === String(user.id);
+    const permissions = getObservationPermissions(user, {
+      status: observation.status,
+      staffId: String(observation.staffId),
+      managerId: observation.managerId ? String(observation.managerId) : null,
+    });
 
-    if (!isAdmin && !isDirector && !isManager && !isStaff)
+    if (!permissions.canViewRecord)
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
     // ── Rubric sections + indicators ──────────────────────────────────────────
@@ -78,7 +84,8 @@ export async function GET(
          ri.evidence_guidance,
          ri.sort_order     AS indicator_order,
          ri.question_type,
-         ri.score_options
+         ri.score_options,
+         ri.is_required
        FROM rubric_sections rs
        LEFT JOIN rubric_indicators ri ON ri.section_id = rs.id
        WHERE rs.template_id = $1
@@ -108,6 +115,11 @@ export async function GET(
           name: row.indicator_name,
           description: row.indicator_description,
           evidenceGuidance: row.evidence_guidance,
+          sortOrder: row.indicator_order,
+          questionType: row.question_type ?? "SCALE",
+          scoreOptions: row.score_options ?? [],
+          isRequired: row.is_required ?? true,
+          // Temporary legacy aliases for the existing all-in-one page.
           sort_order: row.indicator_order,
           question_type: row.question_type ?? "SCALE",
           score_options: row.score_options ?? [],
@@ -116,18 +128,46 @@ export async function GET(
     }
 
     // ── Answers ───────────────────────────────────────────────────────────────
-    const answers = (await query(
-      `SELECT * FROM observation_answers WHERE observation_id = $1`,
-      [id],
-    )) as any[];
+    const answers = permissions.canViewResponses
+      ? ((await query(
+          `SELECT * FROM observation_answers WHERE observation_id = $1`,
+          [id],
+        )) as any[])
+      : [];
 
     const normalizedAnswers = answers.map((a: any) => ({
-      ...a,
+      id: a.id,
       indicatorId: a.indicator_id,
       observationId: a.observation_id,
+      score: a.score,
+      note: a.note,
+      evidence: a.evidence,
       textValue: a.text_value ?? null,
       selectedOption: a.selected_option ?? null,
+      selectedOptions: a.selected_options ?? null,
+      createdAt: a.created_at,
+      updatedAt: a.updated_at,
     }));
+
+    const answersByIndicator = new Map(
+      normalizedAnswers.map((answer) => [answer.indicatorId, answer]),
+    );
+    const progressIndicators: ObservationIndicatorForProgress[] =
+      rubricSections
+        .filter((row) => row.indicator_id)
+        .map((row) => ({
+          id: row.indicator_id,
+          name: row.indicator_name,
+          sectionId: row.section_id,
+          sectionName: row.section_name,
+          questionType: (row.question_type ?? "SCALE") as ObservationQuestionType,
+          isRequired: row.is_required ?? true,
+          scoreOptions: row.score_options ?? [],
+          answer: answersByIndicator.get(row.indicator_id) ?? null,
+        }));
+    const progress = permissions.canViewResponses
+      ? calculateObservationProgress(progressIndicators)
+      : null;
 
     // ── Audit trail (Milestone 5 AC: manager/admin can see acknowledgement status) ──
     const auditRows = (await query(
@@ -209,7 +249,9 @@ export async function GET(
         sections: Object.values(sectionsMap),
       },
       answers: normalizedAnswers,
-      updates: auditTrail, // AC: audit trail for acknowledgement visible to manager/admin
+      updates: auditTrail,
+      progress,
+      permissions,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

@@ -3,9 +3,11 @@
 
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { query, queryOne } from "@/lib/db";
+import { queryOne } from "@/lib/db";
 import { notifyObservationCreated } from "@/lib/notifications/observation-notifications";
 import { randomUUID } from "crypto";
+import { parseObservationListQuery } from "@/features/observations/schemas";
+import { queryObservationList } from "@/features/observations/server/queries";
 
 // ── GET /api/observations ─────────────────────────────────────────────────────
 export async function GET(req: Request) {
@@ -15,123 +17,12 @@ export async function GET(req: Request) {
 
   const user = {
     id: session.user.id,
-    roles: (session.user as any).roles ?? [],
+    roles: (session.user as { roles?: string[] }).roles ?? [],
   };
-  const isAdmin = user.roles.includes("admin");
-  const isDirector = user.roles.includes("director");
-  const isManager = user.roles.includes("manager");
-
-  const { searchParams } = new URL(req.url);
-  const status = searchParams.get("status");
 
   try {
-    let whereClause = "WHERE 1=1";
-    const params: string[] = [];
-    let paramIdx = 1;
-
-    if (!isAdmin && !isDirector) {
-      if (isManager) {
-        whereClause += ` AND o."managerId" = $${paramIdx++}`;
-        params.push(user.id);
-      } else {
-        whereClause += ` AND o."staffId" = $${paramIdx++}`;
-        params.push(user.id);
-      }
-    }
-
-    if (status) {
-      whereClause += ` AND o.status = $${paramIdx++}`;
-      params.push(status);
-    }
-
-    const observations = (await query(
-      `SELECT
-         o.id,
-         o."staffId",
-         o."managerId",
-         o.template_id   AS "rubricId",
-         o.status,
-         o.created_at    AS "createdAt",
-         o.updated_at    AS "updatedAt",
-         o.submitted_at  AS "submittedAt",
-         o.acknowledged_at AS "acknowledgedAt",
-         su.id           AS staff_id,
-         su.email        AS staff_email,
-         sp.full_name    AS staff_full_name,
-         sp.department_id AS staff_department_id,
-         sd.name         AS staff_department_name,
-         mu.id           AS manager_id,
-         mu.email        AS manager_email,
-         mp.full_name    AS manager_full_name,
-         rt.id           AS rubric_id,
-         rt.name         AS rubric_name
-       FROM observations o
-       LEFT JOIN users su            ON su.id = o."staffId"
-       LEFT JOIN profiles sp         ON sp.user_id = su.id
-       LEFT JOIN departments sd      ON sd.id = sp.department_id
-       LEFT JOIN users mu            ON mu.id = o."managerId"
-       LEFT JOIN profiles mp         ON mp.user_id = mu.id
-       LEFT JOIN rubric_templates rt ON rt.id = o.template_id
-       ${whereClause}
-       ORDER BY o.created_at DESC`,
-      params,
-    )) as any[];
-
-    const obsIds = observations.map((o: any) => o.id);
-    let answers: any[] = [];
-    if (obsIds.length > 0) {
-      answers = (await query(
-        `SELECT * FROM observation_answers WHERE observation_id = ANY($1)`,
-        [obsIds],
-      )) as any[];
-    }
-
-    const mapped = observations.map((o: any) => ({
-      id: o.id,
-      staffId: o.staffId,
-      managerId: o.managerId,
-      rubricId: o.rubricId,
-      status: o.status,
-      createdAt: o.createdAt,
-      updatedAt: o.updatedAt,
-      submittedAt: o.submittedAt,
-      acknowledgedAt: o.acknowledgedAt,
-      staff: o.staff_id
-        ? {
-            id: o.staff_id,
-            email: o.staff_email,
-            profile: {
-              fullName: o.staff_full_name,
-              departmentId: o.staff_department_id,
-              department: o.staff_department_id
-                ? { id: o.staff_department_id, name: o.staff_department_name }
-                : null,
-            },
-          }
-        : null,
-      manager: o.manager_id
-        ? {
-            id: o.manager_id,
-            email: o.manager_email,
-            profile: { fullName: o.manager_full_name },
-          }
-        : null,
-      unit: o.staff_department_id
-        ? { id: o.staff_department_id, name: o.staff_department_name }
-        : null,
-      rubric: o.rubric_id ? { id: o.rubric_id, name: o.rubric_name } : null,
-      answers: answers
-        .filter((a: any) => a.observation_id === o.id)
-        .map((a: any) => ({
-          ...a,
-          indicatorId: a.indicator_id,
-          observationId: a.observation_id,
-          textValue: a.text_value,
-          selectedOption: a.selected_option,
-        })),
-    }));
-
-    return NextResponse.json(mapped);
+    const input = parseObservationListQuery(new URL(req.url).searchParams);
+    return NextResponse.json(await queryObservationList(user, input));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("GET /api/observations error:", error);

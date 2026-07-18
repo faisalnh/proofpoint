@@ -10,7 +10,9 @@
 
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { query, queryOne } from "@/lib/db";
+import { pool, query, queryOne } from "@/lib/db";
+import { getObservationPermissions } from "@/features/observations/server/permissions";
+import { assertObservationTransition } from "@/features/observations/server/lifecycle";
 import {
   notifyObservationAcknowledged,
   notifyManagerObservationAcknowledged,
@@ -36,6 +38,7 @@ export async function PATCH(
          o."staffId",
          o."managerId",
          o.status,
+         o.acknowledged_at,
          su.email        AS staff_email,
          sp.full_name    AS staff_name,
          mu.email        AS manager_email,
@@ -57,59 +60,79 @@ export async function PATCH(
         { status: 404 },
       );
 
-    // AC: Only the observed staff member can acknowledge.
-    const isSubjectStaff = String(observation.staffId) === String(userId);
-    if (!isSubjectStaff)
+    const roles = ((session.user as { roles?: string[] }).roles ?? []) as string[];
+    const permissions = getObservationPermissions(
+      { id: userId, roles },
+      {
+        status: observation.status,
+        staffId: String(observation.staffId),
+        managerId: observation.managerId ? String(observation.managerId) : null,
+      },
+    );
+
+    if (
+      observation.status === "acknowledged" &&
+      String(observation.staffId) === String(userId)
+    ) {
+      return NextResponse.json({
+        id: observation.id,
+        status: observation.status,
+        acknowledgedAt: observation.acknowledged_at,
+        staffId: observation.staffId,
+        managerId: observation.managerId,
+      });
+    }
+
+    if (!permissions.canAcknowledge)
       return NextResponse.json(
         {
           error:
-            "Forbidden: only the observed staff member can acknowledge this observation.",
+            observation.status === "submitted"
+              ? "Forbidden: only the observed staff member can acknowledge this observation."
+              : `Observation must be in 'submitted' status to acknowledge. Current: ${observation.status}`,
         },
-        { status: 403 },
+        { status: observation.status === "submitted" ? 403 : 400 },
       );
 
-    // AC: Staff cannot edit scores — they can only acknowledge after manager submits.
-    if (observation.status !== "submitted")
-      return NextResponse.json(
-        {
-          error: `Observation must be in 'submitted' status to acknowledge. Current: ${observation.status}`,
-        },
-        { status: 400 },
+    assertObservationTransition("submitted", "acknowledged");
+
+    const client = await pool.connect();
+    let updated: Record<string, unknown>;
+    try {
+      await client.query("BEGIN");
+      const updateResult = await client.query<Record<string, unknown>>(
+        `UPDATE observations
+         SET status = 'acknowledged',
+             acknowledged_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1 AND status = 'submitted'
+         RETURNING *`,
+        [id],
       );
+      const updatedRow = updateResult.rows[0];
+      if (!updatedRow) throw new Error("Observation status changed before acknowledgement.");
+      updated = updatedRow;
 
-    // Update status: submitted → acknowledged
-    const updated = (await queryOne(
-      `UPDATE observations
-       SET status          = 'acknowledged',
-           acknowledged_at = NOW(),
-           updated_at      = NOW()
-       WHERE id = $1
-       RETURNING *`,
-      [id],
-    )) as any;
-
-    if (!updated)
-      return NextResponse.json(
-        { error: "Failed to update observation." },
-        { status: 500 },
+      await client.query(
+        `INSERT INTO observation_updates
+           (id, observation_id, updated_by_id, status_from, status_to, event_type, notes, created_at)
+         VALUES ($1, $2, $3, 'submitted', 'acknowledged', 'acknowledged', $4, NOW())`,
+        [
+          randomUUID(),
+          id,
+          userId,
+          `Acknowledged by staff: ${
+            observation.staff_name ?? observation.staff_email ?? "unknown"
+          }`,
+        ],
       );
-
-    // AC: Audit trail records acknowledgement
-    await queryOne(
-      `INSERT INTO observation_updates
-         (id, observation_id, updated_by_id, status_from, status_to, notes, created_at)
-       VALUES ($1, $2, $3, 'submitted', 'acknowledged', $4, NOW())`,
-      [
-        randomUUID(),
-        id,
-        userId,
-        `Acknowledged by staff: ${
-          observation.staff_name ?? observation.staff_email ?? "unknown"
-        }`,
-      ],
-    ).catch((err: unknown) =>
-      console.error("[acknowledge] audit log error:", err),
-    );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
 
     // AC: Notify the assigned manager
     if (observation.manager_email) {

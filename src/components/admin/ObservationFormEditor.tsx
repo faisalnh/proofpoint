@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import {
@@ -55,6 +56,7 @@ interface Indicator {
   evidence_guidance?: string | null;
   question_type?: string | null;
   score_options?: string[] | null;
+  is_required?: boolean;
   sort_order?: number;
 }
 
@@ -103,6 +105,7 @@ export function ObservationFormEditor() {
     evidence_guidance: string;
     question_type: string;
     score_options: string[];
+    is_required: boolean;
     newOption: string;
   } | null>(null);
 
@@ -253,6 +256,7 @@ export function ObservationFormEditor() {
       description: "",
       evidence_guidance: "",
       question_type: "SCALE",
+      is_required: true,
       sort_order: section?.indicators?.length || 0,
     });
     if (error) {
@@ -267,6 +271,7 @@ export function ObservationFormEditor() {
         evidence_guidance: "",
         question_type: "SCALE",
         score_options: [],
+        is_required: true,
         newOption: "",
       });
     }
@@ -280,6 +285,7 @@ export function ObservationFormEditor() {
       evidence_guidance: editingIndicator.evidence_guidance.trim() || null,
       question_type: editingIndicator.question_type || "SCALE",
       score_options: editingIndicator.question_type === "CHOICE" ? editingIndicator.score_options : null,
+      is_required: editingIndicator.is_required,
     });
     if (error) {
       toast({ title: "Error", description: "Failed to update indicator", variant: "destructive" });
@@ -567,6 +573,19 @@ export function ObservationFormEditor() {
                                         <option value="TEXT">Text (free text / narrative)</option>
                                       </select>
                                     </div>
+                                    <label className="flex items-center gap-2 text-sm">
+                                      <Checkbox
+                                        checked={editingIndicator.is_required}
+                                        onCheckedChange={(checked) =>
+                                          setEditingIndicator((current) =>
+                                            current
+                                              ? { ...current, is_required: checked === true }
+                                              : null,
+                                          )
+                                        }
+                                      />
+                                      Required before submission
+                                    </label>
                                     {editingIndicator.question_type === "CHOICE" && (
                                       <div>
                                         <label className="text-xs font-medium text-muted-foreground mb-1 block">Choice Options</label>
@@ -625,6 +644,12 @@ export function ObservationFormEditor() {
                                         <Badge variant="outline" className="text-xs py-0">
                                           {questionTypeLabel(indicator.question_type)}
                                         </Badge>
+                                        <Badge
+                                          variant={indicator.is_required === false ? "secondary" : "default"}
+                                          className="text-xs py-0"
+                                        >
+                                          {indicator.is_required === false ? "Optional" : "Required"}
+                                        </Badge>
                                       </div>
                                       {indicator.description && (
                                         <p className="text-xs text-muted-foreground mt-0.5">{indicator.description}</p>
@@ -640,7 +665,8 @@ export function ObservationFormEditor() {
                                           description: indicator.description || "",
                                           evidence_guidance: indicator.evidence_guidance || "",
                                           question_type: indicator.question_type || "SCALE",
-                                          score_options: (indicator as any).score_options ?? [],
+                                          score_options: indicator.score_options ?? [],
+                                          is_required: indicator.is_required ?? true,
                                           newOption: "",
                                         })}
                                       >

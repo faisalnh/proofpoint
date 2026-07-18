@@ -1546,18 +1546,18 @@ Minimum scenarios:
 
 ### Work
 
-- Add schema fields and migration.
-- Add required flag to indicators.
-- Migrate deprecated statuses.
-- Introduce normalized DTOs, Zod schemas, permissions, lifecycle helper, and progress calculator.
-- Add server-side tests for permissions and transitions.
+- [x] Add schema fields and migration.
+- [x] Add required flag to indicators, including the existing rubric editor toggle.
+- [x] Add deprecated-status migration (`pending` → `draft`; `reviewed` → `submitted`/`acknowledged`).
+- [x] Introduce domain types, Zod schemas, permissions, lifecycle helper, progress calculator, and required-answer validation.
+- [x] Add server-side tests for permissions, transitions, and completion semantics.
 
 ### Acceptance criteria
 
-- Existing records remain readable.
-- No new code creates `pending` or `reviewed`.
-- Progress calculation handles precreated zero-value answer rows.
-- Staff/director draft response privacy is enforced server-side.
+- [x] Existing records remained readable after applying the migration locally and exercising manager/admin list, summary, and detail APIs. Staging deployment verification is still required before production.
+- [x] No Observation API code creates `pending` or `reviewed`.
+- [x] Progress calculation handles precreated zero-value answer rows.
+- [x] Staff/director draft response privacy is enforced server-side in list/detail paths.
 
 ### Dependencies
 
@@ -1569,18 +1569,18 @@ None.
 
 ### Work
 
-- Refactor `GET /api/observations` to paginated summary DTO.
-- Implement `/api/observations/summary`.
-- Refactor detail response with server-derived permissions.
-- Add search, filters, sorting, and summary counts.
-- Add stable notification link targets.
+- [x] Refactor `GET /api/observations` to paginated summary DTO.
+- [x] Implement `/api/observations/summary`.
+- [x] Add server-derived permissions and progress to the detail response; the final nested `observation` envelope remains pending with the new detail UI.
+- [x] Add search, filters, sorting, pagination, progress aggregation, and role-aware summary counts.
+- [ ] Add stable notification link targets after `/observations/[id]` UI exists; linking early would create broken email URLs.
 
 ### Acceptance criteria
 
-- List endpoint contains no full answers.
-- Filtering and pagination work for every role.
-- Detail API excludes draft answers for staff/director.
-- Summary counts respect permissions.
+- [x] List endpoint contains no full answers.
+- [ ] Filtering and pagination passed local database-backed smoke tests for manager and admin/director sessions, but still require automated integration coverage for every role and filter combination.
+- [x] Detail API excludes draft answers for staff/director.
+- [ ] Summary counts passed local database-backed smoke tests for manager and admin/director sessions, but still require automated role integration tests.
 
 ### Dependencies
 
@@ -1867,3 +1867,110 @@ If delivery must be staged by user impact, use this exact order:
 9. Legacy removal and final hardening.
 
 This order fixes the highest-risk permission and scalability issues before investing in visual polish.
+
+---
+
+## 23. Implementation Progress
+
+### 2026-07-18 — Phase 0 foundation and draft privacy
+
+Completed:
+
+- Added migration `prisma/migrations/20260718000000_observation_revamp_foundation/migration.sql` with observation dates, due/reopen timestamps, required indicators, activity event types, indexes, and deprecated-status backfill.
+- Updated `prisma/schema.prisma` for the additive fields and indexes.
+- Added the shared observation domain layer under `src/features/observations/`:
+  - Canonical and legacy status types.
+  - Zod schemas for statuses and answer inputs.
+  - Central permission calculation with role precedence and draft-response privacy.
+  - Central lifecycle transition validation.
+  - Answer completion, required-indicator validation, and progress calculation.
+- Added focused server tests covering draft privacy, multi-role precedence, allowed transitions, legacy status normalization, invalid choice values, and zero-score placeholder rows.
+- Changed `GET /api/observations` so list payloads no longer query or return full answers.
+- Changed `GET /api/observations/[id]` so answers are not queried when the actor cannot view responses; added server-derived `permissions` and `progress` fields while retaining temporary legacy field aliases for the existing page.
+- Changed submit and acknowledge transitions so status/timestamp updates and activity insertion are transactional.
+- Changed submit validation to return `422 INCOMPLETE_REQUIRED_INDICATORS` with section/indicator details.
+- Hardened the legacy answer endpoint so only assigned managers/admins can edit drafts, indicators must belong to the observation rubric, and values are validated by question type/options.
+- Added the `Required before submission` toggle and Required/Optional badge to the existing observation form editor.
+- Added `npm run test:observations` for the focused domain suite.
+- Implemented the Phase 1 list/summary server foundation:
+  - `GET /api/observations` now returns `{ data, pagination, summary }` with no answer payloads.
+  - Added forgiving validation for all documented list query parameters.
+  - Added role-scoped search, filters, sorting, pagination, SQL progress aggregation, overdue/stale rules, and next-action derivation.
+  - Added `GET /api/observations/summary` with counts, needs-attention, recent, and pipeline data.
+  - Added shared aging constants and a shared query service so list and summary permission rules remain aligned.
+  - Added a temporary compatibility mapper so the existing all-in-one page can consume the new list envelope during migration.
+- Kept notification links on `/observations` until the stable detail UI route exists, avoiding premature broken links.
+
+Validation completed:
+
+- `npm run test:observations` — 7 tests passed, including invalid list-query fallback behavior.
+- `npx prisma validate` and `npx prisma generate` — schema valid and client generated.
+- `npx tsc --noEmit --pretty false` — passed.
+- `npm run build` — production build passed; Next.js reported existing repository-wide lint warnings only.
+- Targeted ESLint — no errors; legacy Observation API files still contain existing `no-explicit-any` warnings to resolve during Phase 6.
+
+Database snapshot before migration:
+
+- Inspected local PostgreSQL 16 database `proofpoint` on 2026-07-18.
+- Database size: 14 MB.
+- Records: 74 users, 23 rubric templates, 92 observations, and 3,487 observation answers.
+- Observation statuses: 43 `acknowledged`, 49 `pending`; one observation has no assigned manager.
+- Confirmed the revamp migration is not applied: `observation_date`, `due_at`, `reopened_at`, and `rubric_indicators.is_required` are absent.
+- Created validated custom-format backup `backups/proofpoint-pre-observation-revamp-20260718T061737Z.dump` using PostgreSQL 16 `pg_dump`.
+- Backup size: 361,074 bytes; `pg_restore --list` produced 291 entries.
+- SHA-256: `f263a5f74c7793208fb3bbe4d0eeb47d1b284f6ad5ef8fc0429ab411c4bfd1f3`.
+- Stored checksum and table-of-contents beside the dump; `/backups/` is excluded from Git.
+
+Not yet completed:
+
+- Apply the tested migrations to a staging database and repeat record-count/API verification before production deployment.
+- Database-backed Phase 1 integration tests across admin/director/manager/staff roles and the final nested detail response envelope.
+- New overview/list/detail/editor/wizard routes and legacy page removal.
+- Admin reopen/reassign endpoints and creation notification timing changes.
+
+### 2026-07-18 — Local Phase 0 deployment test
+
+Deployment setup:
+
+- Applied `20260718000000_observation_revamp_foundation` to the local PostgreSQL 16 database using `prisma migrate deploy`.
+- Local deployment testing exposed older schema drift: migration `20260520000001_fix_observations_schema` had removed `observations.type`, `observations.title`, and `observations.description` even though Prisma and the revamp APIs require them.
+- Added and applied corrective additive migration `20260718000001_restore_observation_metadata`.
+- Built Docker image `proofpoint-phase0-test:local` from the current workspace.
+- Started isolated container `proofpoint-phase0-local` on `http://localhost:3061`, connected to the existing local PostgreSQL/MinIO network.
+- Disabled automatic seeding and email delivery for the deployment test. The existing application container on port `3060` was not replaced.
+
+Database verification after migration:
+
+- Prisma reports 17 migrations and no pending migration.
+- Record counts remained unchanged: 74 users, 23 rubric templates, 92 observations, and 3,487 observation answers.
+- Deprecated statuses were removed from live rows: 49 `pending` records became `draft`; 43 records remain `acknowledged`; zero `pending`/`reviewed` rows remain.
+- Confirmed observation metadata/date columns, indicator `is_required`, and activity `event_type` exist.
+- All 247 existing indicators defaulted to required; no optional indicators existed at migration time.
+
+Deployment smoke-test results:
+
+- Container startup and automatic `prisma migrate deploy` passed with no pending migration.
+- `/`, `/auth`, and `/observations` returned HTTP 200.
+- Unauthenticated `/api/observations` and `/api/observations/summary` returned HTTP 401.
+- Authenticated manager session:
+  - Paginated draft list returned HTTP 200 with 19 visible drafts and two pages.
+  - Summary returned HTTP 200 with role-scoped counts and five needs-attention records.
+  - Draft detail returned HTTP 200 with `canViewResponses`, edit/submit permissions, answers, and progress.
+- Authenticated admin/director session:
+  - Organisation draft list returned HTTP 200 with 49 drafts and five pages.
+  - Summary returned HTTP 200 with organisation counts, needs-attention, recent, and pipeline data.
+  - Draft detail returned HTTP 200 with admin response/edit/reassign permissions.
+- Staff/director draft-response privacy remains covered by the focused server test suite; a pure director credential was not available for a non-mutating deployed-session test.
+- `npm run test:observations` passed all seven tests after migration/query fixes.
+- `npx tsc --noEmit --pretty false` passed.
+- Final container logs contained no application/database errors after the successful smoke-test run.
+
+Issues found and fixed during deployment testing:
+
+1. Missing observation metadata columns caused list/summary HTTP 500 responses; fixed with the corrective migration.
+2. Manager role-scoped SQL bound the actor parameter twice, causing PostgreSQL parameter inference/bind failures; fixed by reusing the visibility parameter for action rules.
+
+Local test environment status:
+
+- The migrated local database remains active and can be rolled back from `backups/proofpoint-pre-observation-revamp-20260718T061737Z.dump` if needed.
+- The isolated tested container remains available at `http://localhost:3061` as `proofpoint-phase0-local`.

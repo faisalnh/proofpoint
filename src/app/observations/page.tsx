@@ -565,7 +565,36 @@ export default function ObservationsPage() {
       const res = await fetch("/api/observations");
       if (!res.ok) return;
       const json = await res.json();
-      const list: Observation[] = Array.isArray(json) ? json : [];
+      const rawList = Array.isArray(json) ? json : json.data;
+      const list: Observation[] = Array.isArray(rawList)
+        ? rawList.map((item) => ({
+            ...item,
+            staffId: item.staff?.id ?? item.staffId,
+            managerId: item.manager?.id ?? item.managerId ?? null,
+            rubricId: item.rubric?.id ?? item.rubricId,
+            staff: item.staff
+              ? {
+                  id: item.staff.id,
+                  email: item.staff.email,
+                  profile: {
+                    fullName: item.staff.fullName ?? item.staff.profile?.fullName ?? null,
+                    departmentId: item.department?.id ?? null,
+                    department: item.department ?? null,
+                  },
+                }
+              : undefined,
+            manager: item.manager
+              ? {
+                  id: item.manager.id,
+                  email: item.manager.email,
+                  profile: {
+                    fullName: item.manager.fullName ?? item.manager.profile?.fullName ?? null,
+                  },
+                }
+              : null,
+            unit: item.department ?? item.unit ?? null,
+          }))
+        : [];
       setObservations(list);
       if (list.length > 0 && !selected) {
         const first = list[0];
