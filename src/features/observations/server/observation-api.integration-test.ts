@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 import { randomUUID } from "node:crypto";
-import { pool, query } from "@/lib/db";
+import { NextRequest } from "next/server";
+import { pool, query, queryOne } from "@/lib/db";
+import { POST as createObservationRoute } from "@/app/api/observations/route";
+import {
+  GET as getObservationRoute,
+  PATCH as updateObservationRoute,
+} from "@/app/api/observations/[id]/route";
+import { PUT as saveAnswerRoute } from "@/app/api/observations/[id]/answers/[indicatorId]/route";
+import { PATCH as submitObservationRoute } from "@/app/api/observations/[id]/submit/route";
+import { PATCH as acknowledgeObservationRoute } from "@/app/api/observations/[id]/acknowledge/route";
+import { PATCH as reopenObservationRoute } from "@/app/api/observations/[id]/reopen/route";
+import { GET as listCreationStaffRoute } from "@/app/api/observations/staff/route";
+import { GET as listAvailableFormsRoute } from "@/app/api/observations/available-forms/route";
+import { setObservationTestActor } from "./auth";
 import { observationListQuerySchema } from "../schemas";
 import type {
   ObservationActor,
@@ -237,10 +250,10 @@ async function insertFixture(): Promise<Fixture> {
 }
 
 async function cleanupFixture(fixture: Fixture): Promise<void> {
-  await query(`DELETE FROM observations WHERE id = ANY($1::uuid[])`, [fixture.observationIds]);
+  await query(`DELETE FROM observations WHERE id = ANY($1::text[])`, [fixture.observationIds]);
   await query(`DELETE FROM rubric_templates WHERE id = $1`, [fixture.rubricId]);
   await query(
-    `DELETE FROM users WHERE id = ANY($1::uuid[])`,
+    `DELETE FROM users WHERE id = ANY($1::text[])`,
     [[
       fixture.managerA.id,
       fixture.managerB.id,
@@ -250,7 +263,7 @@ async function cleanupFixture(fixture: Fixture): Promise<void> {
       fixture.admin.id,
     ]],
   );
-  await query(`DELETE FROM departments WHERE id = ANY($1::uuid[])`, [
+  await query(`DELETE FROM departments WHERE id = ANY($1::text[])`, [
     [fixture.departmentAId, fixture.departmentBId],
   ]);
 }
@@ -435,6 +448,396 @@ test("Phase 1 list and summary queries enforce role scope, filters, pagination, 
     }
   } finally {
     if (fixture) await cleanupFixture(fixture);
-    await pool.end();
   }
+});
+
+interface WorkflowFixture {
+  prefix: string;
+  departmentAId: string;
+  departmentBId: string;
+  rubricAId: string;
+  rubricBId: string;
+  workflowAId: string;
+  requiredIndicatorId: string;
+  optionalIndicatorId: string;
+  managerA: ObservationActor;
+  managerB: ObservationActor;
+  staffA: ObservationActor;
+  staffB: ObservationActor;
+  admin: ObservationActor;
+  userIds: string[];
+  observationIds: string[];
+}
+
+async function insertWorkflowFixture(): Promise<WorkflowFixture> {
+  const prefix = `phase6-${randomUUID()}`;
+  const departmentAId = randomUUID();
+  const departmentBId = randomUUID();
+  const rubricAId = randomUUID();
+  const rubricBId = randomUUID();
+  const workflowAId = randomUUID();
+  const workflowBId = randomUUID();
+  const departmentRoleAId = randomUUID();
+  const departmentRoleBId = randomUUID();
+  const sectionAId = randomUUID();
+  const sectionBId = randomUUID();
+  const requiredIndicatorId = randomUUID();
+  const optionalIndicatorId = randomUUID();
+  const managerAId = randomUUID();
+  const managerBId = randomUUID();
+  const staffAId = randomUUID();
+  const staffBId = randomUUID();
+  const adminId = randomUUID();
+  const userIds = [managerAId, managerBId, staffAId, staffBId, adminId];
+
+  await query(
+    `INSERT INTO departments (id, name, created_at, updated_at)
+     VALUES ($1, $2, NOW(), NOW()), ($3, $4, NOW(), NOW())`,
+    [departmentAId, `${prefix}-department-a`, departmentBId, `${prefix}-department-b`],
+  );
+
+  const users = [
+    [managerAId, `${prefix}-manager-a@example.test`, "manager", departmentAId],
+    [managerBId, `${prefix}-manager-b@example.test`, "manager", departmentBId],
+    [staffAId, `${prefix}-staff-a@example.test`, "staff", departmentAId],
+    [staffBId, `${prefix}-staff-b@example.test`, "staff", departmentBId],
+    [adminId, `${prefix}-admin@example.test`, "admin", departmentAId],
+  ] as const;
+  for (const [userId, email, role, departmentId] of users) {
+    await query(
+      `INSERT INTO users
+         (id, email, password_hash, email_verified, status, created_at, updated_at)
+       VALUES ($1, $2, 'integration-test', true, 'active', NOW(), NOW())`,
+      [userId, email],
+    );
+    await query(
+      `INSERT INTO profiles
+         (id, user_id, email, full_name, department_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW(), NOW())`,
+      [randomUUID(), userId, email, `${prefix}-${role}`, departmentId],
+    );
+    await query(
+      `INSERT INTO user_roles (id, user_id, role)
+       VALUES ($1, $2, $3)`,
+      [randomUUID(), userId, role],
+    );
+  }
+
+  await query(
+    `INSERT INTO department_roles
+       (id, department_id, role, name, created_at, updated_at)
+     VALUES
+       ($1, $2, 'staff', $3, NOW(), NOW()),
+       ($4, $5, 'staff', $6, NOW(), NOW())`,
+    [
+      departmentRoleAId,
+      departmentAId,
+      `${prefix}-staff-role-a`,
+      departmentRoleBId,
+      departmentBId,
+      `${prefix}-staff-role-b`,
+    ],
+  );
+  await query(
+    `INSERT INTO workflow_definitions (id, name, type, description, created_at)
+     VALUES
+       ($1, $2, 'CLASSROOM_OBSERVATION', $3, NOW()),
+       ($4, $5, 'CLASSROOM_OBSERVATION', $6, NOW())`,
+    [
+      workflowAId,
+      `${prefix}-workflow-a`,
+      "Phase 6 route integration workflow A",
+      workflowBId,
+      `${prefix}-workflow-b`,
+      "Phase 6 route integration workflow B",
+    ],
+  );
+  await query(
+    `INSERT INTO rubric_templates
+       (id, name, description, department_id, is_global, is_active, created_by,
+        created_at, updated_at, template_type)
+     VALUES
+       ($1, $2, $3, $4, false, true, $5, NOW(), NOW(), 'CLASSROOM_OBSERVATION'),
+       ($6, $7, $8, $9, false, true, $5, NOW(), NOW(), 'CLASSROOM_OBSERVATION')`,
+    [
+      rubricAId,
+      `${prefix}-rubric-a`,
+      "Assigned to department A staff",
+      departmentAId,
+      adminId,
+      rubricBId,
+      `${prefix}-rubric-b`,
+      "Assigned to department B staff",
+      departmentBId,
+    ],
+  );
+  await query(
+    `INSERT INTO rubric_sections (id, template_id, name, weight, sort_order, created_at)
+     VALUES
+       ($1, $2, $3, 100, 0, NOW()),
+       ($4, $5, $6, 100, 0, NOW())`,
+    [sectionAId, rubricAId, `${prefix}-section-a`, sectionBId, rubricBId, `${prefix}-section-b`],
+  );
+  await query(
+    `INSERT INTO rubric_indicators
+       (id, section_id, name, sort_order, question_type, is_required, created_at)
+     VALUES
+       ($1, $3, $4, 0, 'SCALE', true, NOW()),
+       ($2, $3, $5, 1, 'TEXT', false, NOW()),
+       ($6, $7, $8, 0, 'SCALE', true, NOW())`,
+    [
+      requiredIndicatorId,
+      optionalIndicatorId,
+      sectionAId,
+      `${prefix}-required`,
+      `${prefix}-optional`,
+      randomUUID(),
+      sectionBId,
+      `${prefix}-other-required`,
+    ],
+  );
+  await query(
+    `INSERT INTO role_workflow_assignments
+       (id, department_role_id, workflow_id, rubric_id, is_active, created_at)
+     VALUES
+       ($1, $2, $3, $4, true, NOW()),
+       ($5, $6, $7, $8, true, NOW())`,
+    [
+      randomUUID(),
+      departmentRoleAId,
+      workflowAId,
+      rubricAId,
+      randomUUID(),
+      departmentRoleBId,
+      workflowBId,
+      rubricBId,
+    ],
+  );
+
+  return {
+    prefix,
+    departmentAId,
+    departmentBId,
+    rubricAId,
+    rubricBId,
+    workflowAId,
+    requiredIndicatorId,
+    optionalIndicatorId,
+    managerA: { id: managerAId, roles: ["manager"] },
+    managerB: { id: managerBId, roles: ["manager"] },
+    staffA: { id: staffAId, roles: ["staff"] },
+    staffB: { id: staffBId, roles: ["staff"] },
+    admin: { id: adminId, roles: ["admin"] },
+    userIds,
+    observationIds: [],
+  };
+}
+
+async function cleanupWorkflowFixture(fixture: WorkflowFixture): Promise<void> {
+  if (fixture.observationIds.length > 0) {
+    await query(`DELETE FROM observations WHERE id = ANY($1::text[])`, [fixture.observationIds]);
+  }
+  await query(`DELETE FROM rubric_templates WHERE id = ANY($1::text[])`, [
+    [fixture.rubricAId, fixture.rubricBId],
+  ]);
+  await query(
+    `DELETE FROM role_workflow_assignments
+     WHERE workflow_id IN (SELECT id FROM workflow_definitions WHERE name LIKE $1)`,
+    [`${fixture.prefix}%`],
+  );
+  await query(`DELETE FROM workflow_definitions WHERE name LIKE $1`, [
+    `${fixture.prefix}%`,
+  ]);
+  await query(`DELETE FROM users WHERE id = ANY($1::text[])`, [fixture.userIds]);
+  await query(`DELETE FROM departments WHERE id = ANY($1::text[])`, [
+    [fixture.departmentAId, fixture.departmentBId],
+  ]);
+}
+
+function jsonRequest(url: string, method: string, body?: unknown): NextRequest {
+  return new NextRequest(url, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function responseBody<T>(response: Response): Promise<T> {
+  return response.json() as Promise<T>;
+}
+
+test("Phase 6 routes enforce creation rules, privacy, lifecycle, reassignment, and canonical response fields", async () => {
+  let fixture: WorkflowFixture | null = null;
+  try {
+    fixture = await insertWorkflowFixture();
+    const dueAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    setObservationTestActor(fixture.managerA);
+    const managerStaffResponse = await listCreationStaffRoute();
+    assert.equal(managerStaffResponse.status, 200);
+    const managerStaff = await responseBody<Array<{ id: string }>>(managerStaffResponse);
+    assert.deepEqual(managerStaff.map((person) => person.id), [fixture.staffA.id]);
+
+    const forbiddenForms = await listAvailableFormsRoute(
+      jsonRequest(
+        `http://localhost/api/observations/available-forms?staffId=${fixture.staffB.id}`,
+        "GET",
+      ),
+    );
+    assert.equal(forbiddenForms.status, 403);
+
+    const invalidCombination = await createObservationRoute(
+      jsonRequest("http://localhost/api/observations", "POST", {
+        staffId: fixture.staffA.id,
+        rubricId: fixture.rubricBId,
+        dueAt,
+      }),
+    );
+    assert.equal(invalidCombination.status, 403);
+
+    const wrongDepartment = await createObservationRoute(
+      jsonRequest("http://localhost/api/observations", "POST", {
+        staffId: fixture.staffB.id,
+        rubricId: fixture.rubricBId,
+        dueAt,
+      }),
+    );
+    assert.equal(wrongDepartment.status, 403);
+
+    const createdResponse = await createObservationRoute(
+      jsonRequest("http://localhost/api/observations", "POST", {
+        staffId: fixture.staffA.id,
+        rubricId: fixture.rubricAId,
+        workflowId: fixture.workflowAId,
+        dueAt,
+        title: `${fixture.prefix}-workflow`,
+      }),
+    );
+    assert.equal(createdResponse.status, 201);
+    const created = await responseBody<{ observation: { id: string; manager: { id: string } } }>(
+      createdResponse,
+    );
+    fixture.observationIds.push(created.observation.id);
+    assert.equal(created.observation.manager.id, fixture.managerA.id);
+
+    setObservationTestActor(fixture.staffA);
+    const privateDraftResponse = await getObservationRoute(
+      new NextRequest(`http://localhost/api/observations/${created.observation.id}`),
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    assert.equal(privateDraftResponse.status, 200);
+    const privateDraft = await responseBody<Record<string, unknown>>(privateDraftResponse);
+    const privateObservation = privateDraft.observation as Record<string, unknown>;
+    assert.equal("answers" in privateObservation, false);
+    assert.equal(privateObservation.progress, null);
+
+    setObservationTestActor(fixture.managerA);
+    const invalidIndicatorResponse = await saveAnswerRoute(
+      jsonRequest(
+        `http://localhost/api/observations/${created.observation.id}/answers/${fixture.optionalIndicatorId}`,
+        "PUT",
+        { type: "TEXT", textValue: "" },
+      ) as Parameters<typeof saveAnswerRoute>[0],
+      {
+        params: Promise.resolve({
+          id: created.observation.id,
+          indicatorId: fixture.optionalIndicatorId,
+        }),
+      },
+    );
+    assert.equal(invalidIndicatorResponse.status, 422);
+
+    const savedResponse = await saveAnswerRoute(
+      jsonRequest(
+        `http://localhost/api/observations/${created.observation.id}/answers/${fixture.requiredIndicatorId}`,
+        "PUT",
+        { type: "SCALE", score: 88, note: "Meets expectations" },
+      ) as Parameters<typeof saveAnswerRoute>[0],
+      {
+        params: Promise.resolve({
+          id: created.observation.id,
+          indicatorId: fixture.requiredIndicatorId,
+        }),
+      },
+    );
+    assert.equal(savedResponse.status, 200);
+    const saved = await responseBody<Record<string, unknown>>(savedResponse);
+    assert.equal("indicator_id" in (saved.answer as Record<string, unknown>), false);
+    assert.equal((saved.answer as Record<string, unknown>).indicatorId, fixture.requiredIndicatorId);
+
+    const submittedResponse = await submitObservationRoute(
+      jsonRequest(
+        `http://localhost/api/observations/${created.observation.id}/submit`,
+        "PATCH",
+      ) as Parameters<typeof submitObservationRoute>[0],
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    assert.equal(submittedResponse.status, 200);
+    const submitted = await responseBody<Record<string, unknown>>(submittedResponse);
+    assert.equal(submitted.status, "submitted");
+    assert.equal("submitted_at" in submitted, false);
+
+    setObservationTestActor(fixture.staffA);
+    const staffReportResponse = await getObservationRoute(
+      new NextRequest(`http://localhost/api/observations/${created.observation.id}`),
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    const staffReport = await responseBody<{ observation: { answers?: unknown[] } }>(staffReportResponse);
+    assert.equal(staffReport.observation.answers?.length, 1);
+
+    const acknowledgedResponse = await acknowledgeObservationRoute(
+      jsonRequest(
+        `http://localhost/api/observations/${created.observation.id}/acknowledge`,
+        "PATCH",
+      ) as Parameters<typeof acknowledgeObservationRoute>[0],
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    assert.equal(acknowledgedResponse.status, 200);
+    assert.equal((await responseBody<{ status: string }>(acknowledgedResponse)).status, "acknowledged");
+
+    setObservationTestActor(fixture.admin);
+    const reassignedResponse = await updateObservationRoute(
+      jsonRequest(
+        `http://localhost/api/observations/${created.observation.id}`,
+        "PATCH",
+        { managerId: fixture.managerB.id },
+      ) as Parameters<typeof updateObservationRoute>[0],
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    assert.equal(reassignedResponse.status, 200);
+    const reassigned = await queryOne<{ managerId: string }>(
+      `SELECT "managerId" FROM observations WHERE id = $1`,
+      [created.observation.id],
+    );
+    assert.equal(reassigned?.managerId, fixture.managerB.id);
+
+    const reopenedResponse = await reopenObservationRoute(
+      jsonRequest(
+        `http://localhost/api/observations/${created.observation.id}/reopen`,
+        "PATCH",
+        { reason: "Correct the final report before publication." },
+      ) as Parameters<typeof reopenObservationRoute>[0],
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    assert.equal(reopenedResponse.status, 200);
+    assert.equal((await responseBody<{ status: string }>(reopenedResponse)).status, "draft");
+
+    setObservationTestActor(fixture.staffA);
+    const reopenedPrivateResponse = await getObservationRoute(
+      new NextRequest(`http://localhost/api/observations/${created.observation.id}`),
+      { params: Promise.resolve({ id: created.observation.id }) },
+    );
+    const reopenedPrivate = await responseBody<{ observation: Record<string, unknown> }>(
+      reopenedPrivateResponse,
+    );
+    assert.equal("answers" in reopenedPrivate.observation, false);
+  } finally {
+    setObservationTestActor(null);
+    if (fixture) await cleanupWorkflowFixture(fixture);
+  }
+});
+
+after(async () => {
+  setObservationTestActor(null);
+  await pool.end();
 });

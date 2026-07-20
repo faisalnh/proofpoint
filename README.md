@@ -76,7 +76,14 @@ ProofPoint Dashboard is a premium performance assessment platform designed for M
    npm run db:generate
    ```
 
-6. **Run Development Server**
+6. **Optional: configure Observation integration tests**
+   Set `TEST_DATABASE_URL` to a separate disposable PostgreSQL database. The Observation integration and performance commands force-reset that database and refuse to run when it matches `DATABASE_URL`.
+   ```bash
+   npm run test:observations:integration
+   npm run test:observations:performance
+   ```
+
+7. **Run Development Server**
    ```bash
    npm run dev
    ```
@@ -130,6 +137,8 @@ The system enforces a strict hierarchy for role availability:
 
 - [README.md](./README.md) - Project overview, setup, and deployment notes
 - [Observation Workspace Revamp](./docs/specs/observation-revamp.md) - Detailed implementation plan for the role-aware Observation experience
+- [Observation Rollout Runbook](./docs/observations-rollout.md) - Production migration, monitoring, smoke-test, and rollback procedure
+- [Observation QA Checklist](./docs/observations-qa.md) - Integration, accessibility, responsive, workflow, and realistic-volume checks
 - [Strategic Planning Module](./docs/specs/strategic-planning.md) - Strategic planning module specification
 
 ---

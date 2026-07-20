@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { queryObservationSummary } from "@/features/observations/server/queries";
 
 export async function GET() {
-  const session = await auth();
+  const session = await getObservationSession();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

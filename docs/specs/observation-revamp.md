@@ -2107,7 +2107,7 @@ Interactive browser validation completed:
 
 Issues found and fixed during QA:
 
-1. `POST /api/observations` returned HTTP 500 when `workflowId` was omitted because PostgreSQL compared a UUID workflow column with a parameter cast to text. The optional workflow filter now consistently casts the parameter as UUID; the full deployed matrix passed after rebuilding.
+1. `POST /api/observations` returned HTTP 500 when `workflowId` was omitted because PostgreSQL inferred incompatible parameter types. The optional workflow filter now explicitly uses the schema's text ID type; the full deployed matrix passed after rebuilding.
 2. Browser accessibility diagnostics reported an unlabeled searchable manager input and a combobox without an accessible label. Wizard/reassignment command inputs now have explicit names and accessible labels, and the reassignment combobox exposes an accessible name. The rebuilt mobile flow reported no console errors, warnings, or browser issues.
 
 Post-QA validation:
@@ -2117,3 +2117,38 @@ Post-QA validation:
 - `npm run test:observations` — 16 tests passed.
 - Rebuilt production Docker image successfully after each correction.
 - `git diff --check` — passed.
+
+### 2026-07-20 — Phase 6 legacy removal and rollout hardening
+
+Completed:
+
+- Confirmed `/observations` is the role-aware overview and retained it as the single canonical implementation; removed the obsolete `POST /api/observations/answer` route after verifying no callers remained.
+- Removed Observation API `any` usage and raw snake_case response handling from detail, answer-save, submit, and acknowledgement routes; route contracts now expose camelCase fields only.
+- Added a test-only Observation authentication seam, guarded by `NODE_ENV=test`, and permanent route integration coverage for department restrictions, invalid form/staff combinations, draft privacy, creation, answer saving, submission, staff report visibility, acknowledgement, reassignment, reopening, and canonical response shapes.
+- Made the integration runner force-reset only the separately validated disposable `TEST_DATABASE_URL` from the current Prisma schema before each run.
+- Added a realistic-volume performance command that provisions 1,000 observations and a 200-indicator rubric, checks list/summary/detail query budgets, and prints an analyzed PostgreSQL query plan.
+- Added autosave/error live-region announcements, score error associations, and reduced-motion-aware editor navigation.
+- Added production rollout/rollback and QA runbooks, including environment requirements, smoke tests, monitoring signals, accessibility, responsive, and performance procedures; linked them from the README.
+
+Validation completed:
+
+- `npm run test:observations` — 16 tests passed.
+- `npm run test:observations:integration` — 2 database-backed suites passed against a disposable reset database.
+- `npx tsc --noEmit --pretty false` — passed during Phase 6 implementation.
+- Targeted Observation ESLint — passed with no warnings during Phase 6 implementation.
+
+Deployed smoke validation completed:
+
+- Built the current working tree as `proofpoint-phase6-smoke:local` and ran it in an isolated container on `http://localhost:3061`; the existing application container was not modified.
+- Confirmed `prisma migrate deploy` had no pending production migrations and ran with auto-seeding and email delivery disabled.
+- Authenticated disposable manager, staff, and administrator accounts through the real credentials flow.
+- Verified manager department scoping, cross-department denial, eligible form metadata, draft creation, staff draft privacy, incomplete submission rejection, SCALE/TEXT/CHOICE answer saves, submission, staff report visibility, acknowledgement, administrator reassignment activity, reopening, restored draft privacy, overview/list consistency, and canonical route availability.
+- Verified the removed legacy answer route returns HTTP 405 while overview, list, creation, detail, and editor routes return HTTP 200.
+- Verified desktop editor labels and autosave live regions, mobile creation layout/navigation, keyboard focus trapping, Escape close, and focus restoration. Browser console checks reported no errors, warnings, or issues; observed page/API network requests returned HTTP 200.
+- Fixed a production-schema compatibility issue discovered by the smoke test by comparing optional workflow IDs as text on both sides; both fresh-schema integration tests and the production-shaped deployed flow passed afterward.
+- Removed all disposable database records, browser credentials, container, and image after validation.
+
+Remaining operator validation:
+
+- Execute the documented full screen-reader matrix and color-contrast audit before production release.
+- Repeat the rollout smoke tests against staging after `npm run db:migrate:deploy`.

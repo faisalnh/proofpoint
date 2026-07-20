@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { pool, queryOne } from "@/lib/db";
 import { notifyObservationAssigned } from "@/lib/notifications/observation-notifications";
 import { parseObservationListQuery } from "@/features/observations/schemas";
@@ -49,7 +49,7 @@ function startOfToday(): Date {
 }
 
 export async function GET(req: Request) {
-  const session = await auth();
+  const session = await getObservationSession();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -68,7 +68,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const session = await auth();
+  const session = await getObservationSession();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -194,7 +194,7 @@ export async function POST(req: Request) {
          AND rwa.is_active = true
          AND wd.type = 'CLASSROOM_OBSERVATION'
          AND (dr.department_id = sp.department_id OR dr.department_id IS NULL)
-         AND ($3::uuid IS NULL OR rwa.workflow_id = $3::uuid)
+         AND ($3::text IS NULL OR rwa.workflow_id::text = $3::text)
        ORDER BY rwa.workflow_id
        LIMIT 1`,
       [staffId, rubricId, workflowId],

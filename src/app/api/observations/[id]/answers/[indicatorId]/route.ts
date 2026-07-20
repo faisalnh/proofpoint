@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { pool, query, queryOne } from "@/lib/db";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
 import {
@@ -25,31 +25,31 @@ interface ObservationRow {
 interface IndicatorRow {
   id: string;
   name: string;
-  section_id: string;
-  section_name: string;
-  question_type: string | null;
-  score_options: unknown;
-  is_required: boolean | null;
+  sectionId: string;
+  sectionName: string;
+  questionType: string | null;
+  scoreOptions: unknown;
+  isRequired: boolean | null;
 }
 
 interface ProgressRow extends IndicatorRow {
   score: number | null;
-  text_value: string | null;
-  selected_option: string | null;
+  textValue: string | null;
+  selectedOption: string | null;
 }
 
 interface AnswerRow {
   id: string;
-  observation_id: string;
-  indicator_id: string;
+  observationId: string;
+  indicatorId: string;
   score: number | null;
   note: string | null;
   evidence: string | null;
-  text_value: string | null;
-  selected_option: string | null;
-  selected_options: unknown;
-  created_at: Date | string;
-  updated_at: Date | string;
+  textValue: string | null;
+  selectedOption: string | null;
+  selectedOptions: unknown;
+  createdAt: Date | string;
+  updatedAt: Date | string;
 }
 
 export async function PUT(
@@ -59,7 +59,7 @@ export async function PUT(
   }: { params: Promise<{ id: string; indicatorId: string }> },
 ) {
   try {
-    const session = await auth();
+    const session = await getObservationSession();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -110,11 +110,11 @@ export async function PUT(
       `SELECT
          ri.id,
          ri.name,
-         rs.id AS section_id,
-         rs.name AS section_name,
-         ri.question_type,
-         ri.score_options,
-         ri.is_required
+         rs.id AS "sectionId",
+         rs.name AS "sectionName",
+         ri.question_type AS "questionType",
+         ri.score_options AS "scoreOptions",
+         ri.is_required AS "isRequired"
        FROM rubric_indicators ri
        JOIN rubric_sections rs ON rs.id = ri.section_id
        WHERE ri.id = $1 AND rs.template_id = $2`,
@@ -127,8 +127,8 @@ export async function PUT(
       );
     }
 
-    const questionType = normalizeQuestionType(indicator.question_type);
-    const options = stringOptions(indicator.score_options);
+    const questionType = normalizeQuestionType(indicator.questionType);
+    const options = stringOptions(indicator.scoreOptions);
     const parsed = parseAnswerInput(await request.json(), questionType, options);
     if (!parsed.ok) {
       return NextResponse.json({ error: parsed.error }, { status: 422 });
@@ -176,7 +176,18 @@ export async function PUT(
            text_value = EXCLUDED.text_value,
            selected_option = EXCLUDED.selected_option,
            updated_at = NOW()
-         RETURNING *`,
+         RETURNING
+           id,
+           observation_id AS "observationId",
+           indicator_id AS "indicatorId",
+           score,
+           note,
+           evidence,
+           text_value AS "textValue",
+           selected_option AS "selectedOption",
+           selected_options AS "selectedOptions",
+           created_at AS "createdAt",
+           updated_at AS "updatedAt"`,
         [
           randomUUID(),
           id,
@@ -206,14 +217,14 @@ export async function PUT(
       `SELECT
          ri.id,
          ri.name,
-         rs.id AS section_id,
-         rs.name AS section_name,
-         ri.question_type,
-         ri.score_options,
-         ri.is_required,
+         rs.id AS "sectionId",
+         rs.name AS "sectionName",
+         ri.question_type AS "questionType",
+         ri.score_options AS "scoreOptions",
+         ri.is_required AS "isRequired",
          oa.score,
-         oa.text_value,
-         oa.selected_option
+         oa.text_value AS "textValue",
+         oa.selected_option AS "selectedOption"
        FROM rubric_sections rs
        JOIN rubric_indicators ri ON ri.section_id = rs.id
        LEFT JOIN observation_answers oa
@@ -226,33 +237,33 @@ export async function PUT(
       progressRows.map((row) => ({
         id: row.id,
         name: row.name,
-        sectionId: row.section_id,
-        sectionName: row.section_name,
-        questionType: normalizeQuestionType(row.question_type),
-        scoreOptions: stringOptions(row.score_options),
-        isRequired: row.is_required ?? true,
+        sectionId: row.sectionId,
+        sectionName: row.sectionName,
+        questionType: normalizeQuestionType(row.questionType),
+        scoreOptions: stringOptions(row.scoreOptions),
+        isRequired: row.isRequired ?? true,
         answer: {
           score: row.score,
-          textValue: row.text_value,
-          selectedOption: row.selected_option,
+          textValue: row.textValue,
+          selectedOption: row.selectedOption,
         },
       }));
-    const savedAt = serializeDate(answer.updated_at);
+    const savedAt = serializeDate(answer.updatedAt);
 
     return NextResponse.json({
       answer: {
         id: answer.id,
-        indicatorId: answer.indicator_id,
-        observationId: answer.observation_id,
+        indicatorId: answer.indicatorId,
+        observationId: answer.observationId,
         score: answer.score,
         note: answer.note,
         evidence: answer.evidence,
-        textValue: answer.text_value,
-        selectedOption: answer.selected_option,
-        selectedOptions: stringOptions(answer.selected_options).length
-          ? stringOptions(answer.selected_options)
+        textValue: answer.textValue,
+        selectedOption: answer.selectedOption,
+        selectedOptions: stringOptions(answer.selectedOptions).length
+          ? stringOptions(answer.selectedOptions)
           : null,
-        createdAt: serializeDate(answer.created_at),
+        createdAt: serializeDate(answer.createdAt),
         updatedAt: savedAt,
       },
       savedAt,

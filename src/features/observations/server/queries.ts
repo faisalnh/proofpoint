@@ -190,20 +190,20 @@ function buildListFilters(
   return { whereSql: clauses.join(" AND "), actionExpression };
 }
 
-function sortSql(sort: ObservationListQuery["sort"]): string {
+function sortSql(sort: ObservationListQuery["sort"], alias = "o"): string {
   switch (sort) {
     case "updated_asc":
-      return "o.updated_at ASC";
+      return `${alias}.updated_at ASC`;
     case "created_desc":
-      return "o.created_at DESC";
+      return `${alias}.created_at DESC`;
     case "created_asc":
-      return "o.created_at ASC";
+      return `${alias}.created_at ASC`;
     case "due_asc":
-      return "o.due_at ASC NULLS LAST";
+      return `${alias}.due_at ASC NULLS LAST`;
     case "due_desc":
-      return "o.due_at DESC NULLS LAST";
+      return `${alias}.due_at DESC NULLS LAST`;
     default:
-      return "o.updated_at DESC";
+      return `${alias}.updated_at DESC`;
   }
 }
 
@@ -269,26 +269,44 @@ export async function queryObservationList(
   const offsetParam = `$${params.length}`;
 
   const rows = await query<ObservationListRow>(
-    `SELECT
-       o.id,
-       o.title,
-       (${statusExpression})::text AS status,
-       o."staffId" AS staff_id,
-       su.email AS staff_email,
-       sp.full_name AS staff_name,
-       o."managerId" AS manager_id,
-       mu.email AS manager_email,
-       mp.full_name AS manager_name,
-       sp.department_id,
-       d.name AS department_name,
-       rt.id AS rubric_id,
-       rt.name AS rubric_name,
-       o.created_at,
-       o.updated_at,
-       o.observation_date,
-       o.due_at,
-       o.submitted_at,
-       o.acknowledged_at,
+    `WITH paged_observations AS (
+       SELECT
+         o.id,
+         o.title,
+         (${statusExpression})::text AS status,
+         o."staffId" AS staff_id,
+         su.email AS staff_email,
+         sp.full_name AS staff_name,
+         o."managerId" AS manager_id,
+         mu.email AS manager_email,
+         mp.full_name AS manager_name,
+         sp.department_id,
+         d.name AS department_name,
+         rt.id AS rubric_id,
+         rt.name AS rubric_name,
+         o.created_at,
+         o.updated_at,
+         o.observation_date,
+         o.due_at,
+         o.submitted_at,
+         o.acknowledged_at,
+         ((${statusExpression}) <> 'acknowledged' AND o.due_at < NOW()) AS is_overdue,
+         (((${statusExpression}) = 'draft' AND o.updated_at < NOW() - INTERVAL '${OBSERVATION_STALE_DAYS} days')
+           OR ((${statusExpression}) = 'submitted' AND o.submitted_at < NOW() - INTERVAL '${OBSERVATION_STALE_DAYS} days')) AS is_stale,
+         (${actionExpression}) AS action_required
+       FROM observations o
+       JOIN users su ON su.id = o."staffId"
+       LEFT JOIN profiles sp ON sp.user_id = su.id
+       LEFT JOIN departments d ON d.id = sp.department_id
+       LEFT JOIN users mu ON mu.id = o."managerId"
+       LEFT JOIN profiles mp ON mp.user_id = mu.id
+       JOIN rubric_templates rt ON rt.id = o.template_id
+       WHERE ${whereSql}
+       ORDER BY ${sortSql(input.sort)}
+       LIMIT ${limitParam} OFFSET ${offsetParam}
+     )
+     SELECT
+       p.*,
        COUNT(ri.id) FILTER (WHERE ri.is_required) AS required_total,
        COUNT(ri.id) FILTER (
          WHERE ri.is_required AND (
@@ -316,27 +334,18 @@ export async function queryObservationList(
                OR ri.score_options ? oa.selected_option
              ))
          )
-       ) AS optional_answered,
-       ((${statusExpression}) <> 'acknowledged' AND o.due_at < NOW()) AS is_overdue,
-       (((${statusExpression}) = 'draft' AND o.updated_at < NOW() - INTERVAL '${OBSERVATION_STALE_DAYS} days')
-         OR ((${statusExpression}) = 'submitted' AND o.submitted_at < NOW() - INTERVAL '${OBSERVATION_STALE_DAYS} days')) AS is_stale,
-       (${actionExpression}) AS action_required
-     FROM observations o
-     JOIN users su ON su.id = o."staffId"
-     LEFT JOIN profiles sp ON sp.user_id = su.id
-     LEFT JOIN departments d ON d.id = sp.department_id
-     LEFT JOIN users mu ON mu.id = o."managerId"
-     LEFT JOIN profiles mp ON mp.user_id = mu.id
-     JOIN rubric_templates rt ON rt.id = o.template_id
-     LEFT JOIN rubric_sections rs ON rs.template_id = o.template_id
+       ) AS optional_answered
+     FROM paged_observations p
+     LEFT JOIN rubric_sections rs ON rs.template_id = p.rubric_id
      LEFT JOIN rubric_indicators ri ON ri.section_id = rs.id
      LEFT JOIN observation_answers oa
-       ON oa.observation_id = o.id AND oa.indicator_id = ri.id
-     WHERE ${whereSql}
-     GROUP BY o.id, su.id, su.email, sp.full_name, sp.department_id, d.name,
-              mu.id, mu.email, mp.full_name, rt.id, rt.name
-     ORDER BY ${sortSql(input.sort)}
-     LIMIT ${limitParam} OFFSET ${offsetParam}`,
+       ON oa.observation_id = p.id AND oa.indicator_id = ri.id
+     GROUP BY p.id, p.title, p.status, p.staff_id, p.staff_email, p.staff_name,
+              p.manager_id, p.manager_email, p.manager_name, p.department_id,
+              p.department_name, p.rubric_id, p.rubric_name, p.created_at,
+              p.updated_at, p.observation_date, p.due_at, p.submitted_at,
+              p.acknowledged_at, p.is_overdue, p.is_stale, p.action_required
+     ORDER BY ${sortSql(input.sort, "p")}`,
     params,
   );
 

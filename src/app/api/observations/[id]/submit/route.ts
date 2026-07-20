@@ -3,7 +3,7 @@
 // On submit, status moves draft → submitted, and staff is notified.
 
 import { type NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { pool, query, queryOne } from "@/lib/db";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
 import { assertObservationTransition } from "@/features/observations/server/lifecycle";
@@ -11,38 +11,90 @@ import { findIncompleteRequiredIndicators } from "@/features/observations/server
 import type {
   ObservationIndicatorForProgress,
   ObservationQuestionType,
+  ObservationStatus,
 } from "@/features/observations/types";
 import { notifyObservationSubmitted } from "@/lib/notifications/observation-notifications";
 import { randomUUID } from "crypto";
+
+interface SubmitObservationRow {
+  id: string;
+  staffId: string;
+  managerId: string | null;
+  templateId: string;
+  status: ObservationStatus;
+  staffEmail: string;
+  staffName: string | null;
+  rubricName: string | null;
+}
+
+interface SubmitIndicatorRow {
+  sectionId: string;
+  sectionName: string;
+  indicatorId: string;
+  indicatorName: string;
+  questionType: string | null;
+  isRequired: boolean | null;
+  scoreOptions: unknown;
+  score: number | null;
+  textValue: string | null;
+  selectedOption: string | null;
+}
+
+interface SubmittedObservationRow {
+  id: string;
+  status: ObservationStatus;
+  submittedAt: Date | string;
+  acknowledgedAt: Date | string | null;
+}
+
+function questionType(value: string | null): ObservationQuestionType {
+  return value === "TEXT" || value === "CHOICE" ? value : "SCALE";
+}
+
+function stringOptions(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((option): option is string => typeof option === "string")
+    : [];
+}
+
+function serializeDate(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
 
 export async function PATCH(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await auth();
+    const session = await getObservationSession();
     if (!session?.user?.id)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const user = {
       id: session.user.id,
-      roles: (session.user as any).roles ?? [],
+      roles: (session.user as { roles?: string[] }).roles ?? [],
     };
     const isAdmin = user.roles.includes("admin");
     const { id } = await params;
 
     // Load observation
-    const observation = (await queryOne(
-      `SELECT o.id, o."staffId", o."managerId", o.template_id AS "templateId", o.status,
-              su.email as staff_email, sp.full_name as staff_name,
-              rt.name as rubric_name
+    const observation = await queryOne<SubmitObservationRow>(
+      `SELECT
+         o.id,
+         o."staffId",
+         o."managerId",
+         o.template_id AS "templateId",
+         o.status,
+         su.email AS "staffEmail",
+         sp.full_name AS "staffName",
+         rt.name AS "rubricName"
        FROM observations o
-       LEFT JOIN users su ON su.id = o."staffId"
+       JOIN users su ON su.id = o."staffId"
        LEFT JOIN profiles sp ON sp.user_id = su.id
        LEFT JOIN rubric_templates rt ON rt.id = o.template_id
        WHERE o.id = $1`,
       [id],
-    )) as any;
+    );
 
     if (!observation)
       return NextResponse.json(
@@ -69,18 +121,18 @@ export async function PATCH(
 
     assertObservationTransition("draft", "submitted");
 
-    const indicatorRows = (await query(
+    const indicatorRows = await query<SubmitIndicatorRow>(
       `SELECT
-         rs.id AS section_id,
-         rs.name AS section_name,
-         ri.id AS indicator_id,
-         ri.name AS indicator_name,
-         ri.question_type,
-         ri.is_required,
-         ri.score_options,
+         rs.id AS "sectionId",
+         rs.name AS "sectionName",
+         ri.id AS "indicatorId",
+         ri.name AS "indicatorName",
+         ri.question_type AS "questionType",
+         ri.is_required AS "isRequired",
+         ri.score_options AS "scoreOptions",
          oa.score,
-         oa.text_value,
-         oa.selected_option
+         oa.text_value AS "textValue",
+         oa.selected_option AS "selectedOption"
        FROM rubric_sections rs
        JOIN rubric_indicators ri ON ri.section_id = rs.id
        LEFT JOIN observation_answers oa
@@ -88,21 +140,21 @@ export async function PATCH(
        WHERE rs.template_id = $2
        ORDER BY rs.sort_order ASC, ri.sort_order ASC`,
       [id, observation.templateId],
-    )) as any[];
+    );
 
     const indicators: ObservationIndicatorForProgress[] = indicatorRows.map(
       (row) => ({
-        id: row.indicator_id,
-        name: row.indicator_name,
-        sectionId: row.section_id,
-        sectionName: row.section_name,
-        questionType: (row.question_type ?? "SCALE") as ObservationQuestionType,
-        isRequired: row.is_required ?? true,
-        scoreOptions: row.score_options ?? [],
+        id: row.indicatorId,
+        name: row.indicatorName,
+        sectionId: row.sectionId,
+        sectionName: row.sectionName,
+        questionType: questionType(row.questionType),
+        isRequired: row.isRequired ?? true,
+        scoreOptions: stringOptions(row.scoreOptions),
         answer: {
           score: row.score,
-          textValue: row.text_value,
-          selectedOption: row.selected_option,
+          textValue: row.textValue,
+          selectedOption: row.selectedOption,
         },
       }),
     );
@@ -120,17 +172,21 @@ export async function PATCH(
     }
 
     const client = await pool.connect();
-    let updated: Record<string, unknown>;
+    let updated: SubmittedObservationRow;
     try {
       await client.query("BEGIN");
-      const updateResult = await client.query<Record<string, unknown>>(
+      const updateResult = await client.query<SubmittedObservationRow>(
         `UPDATE observations
          SET status = 'submitted',
              submitted_at = NOW(),
              acknowledged_at = NULL,
              updated_at = NOW()
          WHERE id = $1 AND status = 'draft'
-         RETURNING *`,
+         RETURNING
+           id,
+           status,
+           submitted_at AS "submittedAt",
+           acknowledged_at AS "acknowledgedAt"`,
         [id],
       );
       const updatedRow = updateResult.rows[0];
@@ -158,14 +214,19 @@ export async function PATCH(
 
     // Notify staff
     await notifyObservationSubmitted(
-      observation.staff_email,
-      observation.staff_name ?? observation.staff_email,
-      observation.rubric_name ?? "Observation",
+      observation.staffEmail,
+      observation.staffName ?? observation.staffEmail,
+      observation.rubricName ?? "Observation",
       id,
     ).catch((err: unknown) => console.error("Submit notification error:", err));
 
     return NextResponse.json({
-      ...updated,
+      id: updated.id,
+      status: updated.status,
+      submittedAt: serializeDate(updated.submittedAt),
+      acknowledgedAt: updated.acknowledgedAt
+        ? serializeDate(updated.acknowledgedAt)
+        : null,
       permissions: getObservationPermissions(user, {
         status: "submitted",
         staffId: String(observation.staffId),

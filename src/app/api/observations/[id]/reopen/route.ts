@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { type NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { pool, queryOne } from "@/lib/db";
 import { assertObservationTransition } from "@/features/observations/server/lifecycle";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
@@ -28,7 +28,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await auth();
+    const session = await getObservationSession();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

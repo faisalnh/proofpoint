@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test:observations": "tsx --test src/features/observations/server/observation-domain.test.ts",
     "test:observations:integration": "node --env-file=.env scripts/run-observation-integration-tests.mjs",
+    "test:observations:performance": "node --env-file=.env scripts/run-observation-performance-check.mjs",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate:dev": "prisma migrate dev",

@@ -19,22 +19,40 @@ if (applicationDatabaseUrl && testDatabaseUrl === applicationDatabaseUrl) {
   process.exit(1);
 }
 
-const tsxBinary = path.join(
-  process.cwd(),
-  "node_modules",
-  ".bin",
-  process.platform === "win32" ? "tsx.cmd" : "tsx",
-);
-const result = spawnSync(
-  tsxBinary,
-  ["--test", "src/features/observations/server/observation-api.integration-test.ts"],
+const binary = (name) =>
+  path.join(
+    process.cwd(),
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? `${name}.cmd` : name,
+  );
+const testEnvironment = {
+  ...process.env,
+  DATABASE_URL: testDatabaseUrl,
+  NODE_ENV: "test",
+  EMAIL_ENABLED: "false",
+};
+
+const schemaReset = spawnSync(
+  binary("prisma"),
+  ["db", "push", "--force-reset", "--accept-data-loss"],
   {
     stdio: "inherit",
-    env: {
-      ...process.env,
-      DATABASE_URL: testDatabaseUrl,
-      NODE_ENV: "test",
-    },
+    env: testEnvironment,
+  },
+);
+if (schemaReset.error || schemaReset.status !== 0) {
+  if (schemaReset.error) console.error(schemaReset.error);
+  console.error("Failed to rebuild the disposable TEST_DATABASE_URL before observation integration tests.");
+  process.exit(schemaReset.status ?? 1);
+}
+
+const result = spawnSync(
+  binary("tsx"),
+  ["--test", "--test-concurrency=1", "src/features/observations/server/observation-api.integration-test.ts"],
+  {
+    stdio: "inherit",
+    env: testEnvironment,
   },
 );
 

@@ -9,7 +9,7 @@
 //   ✓ Manager and admin are notified.
 
 import { type NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { pool, query, queryOne } from "@/lib/db";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
 import { assertObservationTransition } from "@/features/observations/server/lifecycle";
@@ -18,13 +18,43 @@ import {
   notifyManagerObservationAcknowledged,
 } from "@/lib/notifications/observation-notifications";
 import { randomUUID } from "crypto";
+import type { ObservationStatus } from "@/features/observations/types";
+
+interface AcknowledgeObservationRow {
+  id: string;
+  staffId: string;
+  managerId: string | null;
+  status: ObservationStatus;
+  acknowledgedAt: Date | string | null;
+  staffEmail: string;
+  staffName: string | null;
+  managerEmail: string | null;
+  managerName: string | null;
+  rubricName: string | null;
+}
+
+interface AcknowledgedObservationRow {
+  id: string;
+  status: ObservationStatus;
+  acknowledgedAt: Date | string;
+  staffId: string;
+  managerId: string | null;
+}
+
+interface AdminEmailRow {
+  email: string;
+}
+
+function serializeDate(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
 
 export async function PATCH(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await auth();
+    const session = await getObservationSession();
     if (!session?.user?.id)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -32,27 +62,27 @@ export async function PATCH(
     const { id } = await params;
 
     // Load full observation with staff/manager info
-    const observation = (await queryOne(
+    const observation = await queryOne<AcknowledgeObservationRow>(
       `SELECT
          o.id,
          o."staffId",
          o."managerId",
          o.status,
-         o.acknowledged_at,
-         su.email        AS staff_email,
-         sp.full_name    AS staff_name,
-         mu.email        AS manager_email,
-         mp.full_name    AS manager_name,
-         rt.name         AS rubric_name
+         o.acknowledged_at AS "acknowledgedAt",
+         su.email AS "staffEmail",
+         sp.full_name AS "staffName",
+         mu.email AS "managerEmail",
+         mp.full_name AS "managerName",
+         rt.name AS "rubricName"
        FROM observations o
-       LEFT JOIN users su    ON su.id = o."staffId"
+       JOIN users su ON su.id = o."staffId"
        LEFT JOIN profiles sp ON sp.user_id = su.id
-       LEFT JOIN users mu    ON mu.id = o."managerId"
+       LEFT JOIN users mu ON mu.id = o."managerId"
        LEFT JOIN profiles mp ON mp.user_id = mu.id
        LEFT JOIN rubric_templates rt ON rt.id = o.template_id
        WHERE o.id = $1`,
       [id],
-    )) as any;
+    );
 
     if (!observation)
       return NextResponse.json(
@@ -77,7 +107,9 @@ export async function PATCH(
       return NextResponse.json({
         id: observation.id,
         status: observation.status,
-        acknowledgedAt: observation.acknowledged_at,
+        acknowledgedAt: observation.acknowledgedAt
+          ? serializeDate(observation.acknowledgedAt)
+          : null,
         staffId: observation.staffId,
         managerId: observation.managerId,
       });
@@ -97,16 +129,21 @@ export async function PATCH(
     assertObservationTransition("submitted", "acknowledged");
 
     const client = await pool.connect();
-    let updated: Record<string, unknown>;
+    let updated: AcknowledgedObservationRow;
     try {
       await client.query("BEGIN");
-      const updateResult = await client.query<Record<string, unknown>>(
+      const updateResult = await client.query<AcknowledgedObservationRow>(
         `UPDATE observations
          SET status = 'acknowledged',
              acknowledged_at = NOW(),
              updated_at = NOW()
          WHERE id = $1 AND status = 'submitted'
-         RETURNING *`,
+         RETURNING
+           id,
+           status,
+           acknowledged_at AS "acknowledgedAt",
+           "staffId",
+           "managerId"`,
         [id],
       );
       const updatedRow = updateResult.rows[0];
@@ -122,7 +159,7 @@ export async function PATCH(
           id,
           userId,
           `Acknowledged by staff: ${
-            observation.staff_name ?? observation.staff_email ?? "unknown"
+            observation.staffName ?? observation.staffEmail ?? "unknown"
           }`,
         ],
       );
@@ -135,12 +172,12 @@ export async function PATCH(
     }
 
     // AC: Notify the assigned manager
-    if (observation.manager_email) {
+    if (observation.managerEmail) {
       await notifyManagerObservationAcknowledged(
-        observation.manager_email,
-        observation.staff_name ?? observation.staff_email ?? "Staff",
-        observation.manager_name ?? observation.manager_email ?? "Manager",
-        observation.rubric_name ?? "Observation",
+        observation.managerEmail,
+        observation.staffName ?? observation.staffEmail ?? "Staff",
+        observation.managerName ?? observation.managerEmail ?? "Manager",
+        observation.rubricName ?? "Observation",
         id,
       ).catch((err: unknown) =>
         console.error("[acknowledge] manager notify error:", err),
@@ -148,20 +185,20 @@ export async function PATCH(
     }
 
     // Also notify admins (skip if manager is also admin to avoid duplicate)
-    const adminUsers = (await query(
+    const adminUsers = await query<AdminEmailRow>(
       `SELECT u.email FROM users u
        JOIN user_roles ur ON ur.user_id = u.id
        WHERE ur.role = 'admin' AND u.status = 'active'
        LIMIT 3`,
-    )) as any[];
+    );
 
     for (const adminUser of adminUsers) {
-      if (adminUser.email && adminUser.email !== observation.manager_email) {
+      if (adminUser.email && adminUser.email !== observation.managerEmail) {
         await notifyObservationAcknowledged(
           adminUser.email,
-          observation.staff_name ?? observation.staff_email ?? "Staff",
-          observation.manager_name ?? observation.manager_email ?? "Manager",
-          observation.rubric_name ?? "Observation",
+          observation.staffName ?? observation.staffEmail ?? "Staff",
+          observation.managerName ?? observation.managerEmail ?? "Manager",
+          observation.rubricName ?? "Observation",
           id,
         ).catch((err: unknown) =>
           console.error("[acknowledge] admin notify error:", err),
@@ -172,9 +209,9 @@ export async function PATCH(
     return NextResponse.json({
       id: updated.id,
       status: updated.status,
-      acknowledgedAt: updated.acknowledged_at,
-      staffId: updated["staffId"],
-      managerId: updated["managerId"],
+      acknowledgedAt: serializeDate(updated.acknowledgedAt),
+      staffId: updated.staffId,
+      managerId: updated.managerId,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

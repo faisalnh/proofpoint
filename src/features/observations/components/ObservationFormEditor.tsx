@@ -225,7 +225,7 @@ export function ObservationFormEditor({
     setReviewOpen(false);
     requestAnimationFrame(() => {
       document.getElementById(`indicator-${id}`)?.scrollIntoView({
-        behavior: "smooth",
+        behavior: preferredScrollBehavior(),
         block: "center",
       });
       document
@@ -496,6 +496,7 @@ function IndicatorEditor({
                 step={1}
                 value={value.score}
                 aria-invalid={scoreInvalid}
+                aria-describedby={scoreInvalid ? `score-error-${indicator.id}` : undefined}
                 onChange={(event) =>
                   onChange({ score: event.target.value }, "manual")
                 }
@@ -503,7 +504,11 @@ function IndicatorEditor({
                 className="mt-2"
               />
               {scoreInvalid && (
-                <p className="mt-2 text-xs text-destructive">
+                <p
+                  id={`score-error-${indicator.id}`}
+                  role="alert"
+                  className="mt-2 text-xs text-destructive"
+                >
                   Enter a whole number from 1 to 100.
                 </p>
               )}
@@ -738,7 +743,7 @@ function SaveSummary({
 }) {
   if (failedCount > 0) {
     return (
-      <div className="flex items-center gap-2 text-sm text-destructive">
+      <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-destructive">
         <AlertCircle className="h-4 w-4" />
         {failedCount} save {failedCount === 1 ? "failed" : "failures"}
       </div>
@@ -746,14 +751,14 @@ function SaveSummary({
   }
   if (pending) {
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="h-4 w-4 animate-spin" />
         Saving changes…
       </div>
     );
   }
   return (
-    <div className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
+    <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
       <CheckCircle2 className="h-4 w-4" />
       <span>
         All changes saved
@@ -772,7 +777,7 @@ function ItemSaveStatus({
 }) {
   if (!state || state.status === "saved") {
     return (
-      <span className="flex shrink-0 items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+      <span role="status" aria-live="polite" className="flex shrink-0 items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
         <Check className="h-3.5 w-3.5" />
         Saved
       </span>
@@ -780,7 +785,7 @@ function ItemSaveStatus({
   }
   if (state.status === "saving") {
     return (
-      <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      <span role="status" aria-live="polite" className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
         Saving
       </span>
@@ -788,7 +793,7 @@ function ItemSaveStatus({
   }
   if (state.status === "unsaved") {
     return (
-      <span className="flex shrink-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+      <span role="status" aria-live="polite" className="flex shrink-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
         <Clock3 className="h-3.5 w-3.5" />
         Unsaved
       </span>
@@ -796,7 +801,7 @@ function ItemSaveStatus({
   }
   return (
     <div className="shrink-0 text-right">
-      <span className="flex items-center gap-1 text-xs text-destructive">
+      <span role="alert" className="flex items-center gap-1 text-xs text-destructive">
         <AlertCircle className="h-3.5 w-3.5" />
         Save failed
       </span>
@@ -969,9 +974,15 @@ function draftAnswer(
   return { selectedOption: value.selectedOption };
 }
 
+function preferredScrollBehavior(): ScrollBehavior {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "auto"
+    : "smooth";
+}
+
 function scrollToSection(sectionId: string) {
   document.getElementById(`section-${sectionId}`)?.scrollIntoView({
-    behavior: "smooth",
+    behavior: preferredScrollBehavior(),
     block: "start",
   });
 }

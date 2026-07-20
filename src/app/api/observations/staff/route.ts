@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { getObservationSession } from "@/features/observations/server/auth";
 import { query } from "@/lib/db";
 import type { ObservationCreationStaff } from "@/features/observations/types";
 
@@ -14,7 +14,7 @@ interface StaffRow {
 
 export async function GET() {
   try {
-    const session = await auth();
+    const session = await getObservationSession();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
