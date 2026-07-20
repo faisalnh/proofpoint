@@ -4,10 +4,12 @@
 
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { query, queryOne } from "@/lib/db";
+import { pool, query, queryOne } from "@/lib/db";
 import { getObservationPermissions } from "@/features/observations/server/permissions";
 import { normalizeObservationStatus } from "@/features/observations/server/lifecycle";
 import { calculateObservationProgress } from "@/features/observations/server/validation";
+import { randomUUID } from "crypto";
+import { notifyObservationReassigned } from "@/lib/notifications/observation-notifications";
 import type {
   ObservationDetail,
   ObservationDetailResponse,
@@ -16,6 +18,7 @@ import type {
   ObservationRubricSection,
   ObservationStatus,
   ObservationStatusInput,
+  UpdateObservationInput,
 } from "@/features/observations/types";
 
 interface ObservationRow {
@@ -110,6 +113,225 @@ function hasIndicator(
   row: RubricSectionRow,
 ): row is RubricSectionRow & { indicator_id: string; indicator_name: string } {
   return Boolean(row.indicator_id && row.indicator_name);
+}
+
+interface ObservationPatchRow {
+  id: string;
+  staffId: string;
+  managerId: string | null;
+  status: ObservationStatusInput;
+  title: string | null;
+  description: string | null;
+  observationDate: Date | string | null;
+  dueAt: Date | string | null;
+  staffEmail: string;
+  staffName: string | null;
+  rubricName: string;
+  managerEmail: string | null;
+  managerName: string | null;
+}
+
+interface ManagerPatchRow {
+  id: string;
+  email: string;
+  fullName: string | null;
+  eligible: boolean;
+}
+
+function patchText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length > maxLength) {
+    throw new Error(`Text must be ${maxLength} characters or fewer.`);
+  }
+  return trimmed || null;
+}
+
+function patchDate(value: unknown, field: string): Date | null {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string") throw new Error(`${field} is invalid.`);
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) throw new Error(`${field} is invalid.`);
+  return parsed;
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const roles = (session.user as { roles?: string[] }).roles ?? [];
+    const isAdmin = roles.includes("admin");
+    const isManager = roles.includes("manager");
+    if (!isAdmin && !isManager) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const { id } = await params;
+    const body = (await request.json().catch(() => ({}))) as UpdateObservationInput;
+    const allowedKeys = ["managerId", "title", "description", "observationDate", "dueAt"];
+    const keys = Object.keys(body).filter((key) => allowedKeys.includes(key));
+    if (keys.length === 0) {
+      return NextResponse.json({ error: "No supported fields were provided." }, { status: 400 });
+    }
+    if (body.managerId !== undefined && !isAdmin) {
+      return NextResponse.json({ error: "Only administrators can reassign managers." }, { status: 403 });
+    }
+
+    const observation = await queryOne<ObservationPatchRow>(
+      `SELECT
+         o.id, o."staffId", o."managerId", o.status, o.title, o.description,
+         o.observation_date AS "observationDate", o.due_at AS "dueAt",
+         su.email AS "staffEmail", sp.full_name AS "staffName",
+         rt.name AS "rubricName", mu.email AS "managerEmail",
+         mp.full_name AS "managerName"
+       FROM observations o
+       JOIN users su ON su.id = o."staffId"
+       LEFT JOIN profiles sp ON sp.user_id = su.id
+       JOIN rubric_templates rt ON rt.id = o.template_id
+       LEFT JOIN users mu ON mu.id = o."managerId"
+       LEFT JOIN profiles mp ON mp.user_id = mu.id
+       WHERE o.id = $1`,
+      [id],
+    );
+    if (!observation) {
+      return NextResponse.json({ error: "Observation not found." }, { status: 404 });
+    }
+    if (!isAdmin && observation.managerId !== session.user.id) {
+      return NextResponse.json(
+        { error: "Only the assigned manager can edit this observation." },
+        { status: 403 },
+      );
+    }
+    const hasMetadataChanges = keys.some((key) => key !== "managerId");
+    if (hasMetadataChanges && observation.status !== "draft") {
+      return NextResponse.json(
+        { error: "Observation metadata can only be changed while it is a draft." },
+        { status: 400 },
+      );
+    }
+
+    const title = body.title !== undefined ? patchText(body.title, 200) : observation.title;
+    const description = body.description !== undefined
+      ? patchText(body.description, 2000)
+      : observation.description;
+    const observationDate = body.observationDate !== undefined
+      ? patchDate(body.observationDate, "Observation date")
+      : observation.observationDate
+        ? new Date(observation.observationDate)
+        : null;
+    const dueAt = body.dueAt !== undefined
+      ? patchDate(body.dueAt, "Due date")
+      : observation.dueAt
+        ? new Date(observation.dueAt)
+        : null;
+    if (observationDate && dueAt && dueAt < observationDate) {
+      return NextResponse.json(
+        { error: "Due date cannot precede the observation date." },
+        { status: 400 },
+      );
+    }
+
+    let managerId = observation.managerId;
+    let newManager: ManagerPatchRow | null = null;
+    if (body.managerId !== undefined) {
+      managerId = body.managerId.trim();
+      if (!managerId) {
+        return NextResponse.json({ error: "managerId cannot be empty." }, { status: 400 });
+      }
+      if (managerId === observation.staffId) {
+        return NextResponse.json(
+          { error: "The assigned manager cannot be the observation subject." },
+          { status: 400 },
+        );
+      }
+      newManager = await queryOne<ManagerPatchRow>(
+        `SELECT
+           u.id, u.email, p.full_name AS "fullName",
+           bool_or(ur.role IN ('manager', 'admin')) AS eligible
+         FROM users u
+         LEFT JOIN profiles p ON p.user_id = u.id
+         LEFT JOIN user_roles ur ON ur.user_id = u.id
+         WHERE u.id = $1 AND u.status = 'active'
+         GROUP BY u.id, u.email, p.full_name`,
+        [managerId],
+      );
+      if (!newManager?.eligible) {
+        return NextResponse.json(
+          { error: "Assigned manager must be an active manager or administrator." },
+          { status: 400 },
+        );
+      }
+    }
+
+    const reassigned = managerId !== observation.managerId;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `UPDATE observations
+         SET "managerId" = $2, title = $3, description = $4,
+             observation_date = $5, due_at = $6, updated_at = NOW()
+         WHERE id = $1`,
+        [id, managerId, title, description, observationDate, dueAt],
+      );
+      if (reassigned) {
+        await client.query(
+          `INSERT INTO observation_updates
+             (id, observation_id, updated_by_id, status_from, status_to, event_type, notes, created_at)
+           VALUES ($1, $2, $3, $4, $4, 'reassigned', $5, NOW())`,
+          [
+            randomUUID(),
+            id,
+            session.user.id,
+            normalizeObservationStatus(observation.status),
+            `Manager reassigned from ${observation.managerName ?? observation.managerEmail ?? "Unassigned"} to ${newManager?.fullName ?? newManager?.email ?? "Unassigned"}`,
+          ],
+        );
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    if (reassigned && newManager) {
+      const staffName = observation.staffName ?? observation.staffEmail;
+      await Promise.all([
+        observation.managerEmail
+          ? notifyObservationReassigned(
+              observation.managerEmail,
+              observation.managerName ?? observation.managerEmail,
+              staffName,
+              observation.rubricName,
+              id,
+              false,
+            ).catch((error: unknown) => console.error("Old manager notification error:", error))
+          : Promise.resolve(),
+        notifyObservationReassigned(
+          newManager.email,
+          newManager.fullName ?? newManager.email,
+          staffName,
+          observation.rubricName,
+          id,
+          true,
+        ).catch((error: unknown) => console.error("New manager notification error:", error)),
+      ]);
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("PATCH /api/observations/[id] error:", error);
+    const status = message.includes("characters or fewer") || message.includes("is invalid") ? 400 : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
 }
 
 export async function GET(

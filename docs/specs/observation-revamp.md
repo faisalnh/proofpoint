@@ -2043,3 +2043,77 @@ Not run:
 
 - Database-backed integration tests were not run because Phase 4 did not have authenticated route harness coverage for the new endpoint in the current integration suite.
 - Interactive browser validation was not run in this execution.
+
+### 2026-07-20 — Phase 5 creation wizard and assignment management
+
+Completed:
+
+- Replaced the legacy `/observations/new` implementation with a responsive four-step creation wizard for staff, form, details/assignment, and final review.
+- Added searchable staff and manager comboboxes, searchable eligible form cards, dependent form reset/loading, form workflow/section/indicator metadata, and actionable no-form guidance for managers and administrators.
+- Added optional title/description/observation date, required due date, default title generation, manager/admin assignment behavior, date validation, review-time notification summary, meaningful-input unload protection, and successful redirect to the focused editor.
+- Hardened staff and available-form lookup endpoints with manager/admin access checks, active-user/staff-role filtering, manager department scoping and self-exclusion, active template/workflow assignment filtering, and normalized creation data.
+- Rebuilt `POST /api/observations` with server-side staff, department, form/workflow, active manager, self-assignment, title/description, observation date, and due-date validation.
+- Made draft creation transactional, records the creation activity, avoids legacy zero-value answer rows, and no longer notifies staff while the observation is unfinished.
+- Added assigned-manager notification only when the creator and assigned manager differ; staff notification remains on submit through the existing submit endpoint.
+- Added `PATCH /api/observations/[id]` for draft metadata updates and admin-only manager reassignment, including active-manager validation, audit activity, and old/new manager notifications.
+- Added an admin reassignment dialog to observation detail with searchable active manager selection and React Query cache invalidation.
+- Added typed creation, lookup, manager, and update client contracts in the observation feature API layer.
+
+Validation completed:
+
+- Targeted ESLint for all Phase 5 files — passed with no warnings.
+- `npm run test:observations` — 16 tests passed.
+- `npx tsc --noEmit --pretty false` — passed.
+- `npm run build` — production build passed and generated `/observations/new`, `/api/observations`, `/api/observations/staff`, `/api/observations/available-forms`, and `/api/observations/[id]`.
+- `git diff --check` — passed.
+
+Not run:
+
+- `npm run test:observations:integration` could not start because `TEST_DATABASE_URL` is not configured. The test runner correctly refused to use the primary `DATABASE_URL`.
+- Interactive browser validation was not run in this execution.
+
+### 2026-07-20 — Phase 5 deployed QA
+
+Environment:
+
+- Built the current working tree into an isolated Docker image and ran it as `proofpoint-phase5-qa` on `http://localhost:3061`; the existing `proofpoint-app` container on port `3060` was not modified.
+- Connected the QA container to the local PostgreSQL/MinIO network with email delivery disabled.
+- Created four disposable same-department identities (admin, two managers, and staff) with a valid active role/workflow/form assignment. All QA users and cascade-owned observations were deleted after validation, and the QA container/image were removed.
+
+Deployed API/database matrix — 16 assertions passed:
+
+- Disposable manager, administrator, and staff authentication.
+- Manager staff lookup department scoping and self-exclusion.
+- Administrator active-staff lookup.
+- Eligible form workflow, section-count, and indicator-count data.
+- Required staff selection for form lookup.
+- Rejection of past due dates and due dates before observation dates.
+- Rejection of invalid staff/form combinations.
+- Manager draft creation with trimmed metadata, creation activity, and no legacy placeholder answer rows.
+- Staff access to draft metadata with responses omitted.
+- Manager reassignment denial.
+- Administrator creation with assigned active manager.
+- Subject-as-manager rejection.
+- Administrator reassignment persistence and activity.
+- Old-manager access removal and new-manager edit access.
+- Authenticated `/observations/new` delivery from the current Phase 5 bundle.
+
+Interactive browser validation completed:
+
+- Desktop manager wizard: required step messages, searchable staff/form selection, form metadata, generated title, fixed manager assignment, date controls and due-date requirement, review summary, draft privacy copy, back/forward state retention, meaningful-input unload warning, draft creation, and redirect to the focused editor.
+- Mobile administrator wizard at a 390 × 844 touch viewport: mobile header/navigation, stacked wizard controls, searchable staff/form/manager selection, and usable action controls.
+- Administrator detail: responsive reassignment action and searchable manager dialog.
+- Browser network checks returned HTTP 200 for staff, manager, eligible-form, detail, and route requests used by the tested flows.
+
+Issues found and fixed during QA:
+
+1. `POST /api/observations` returned HTTP 500 when `workflowId` was omitted because PostgreSQL compared a UUID workflow column with a parameter cast to text. The optional workflow filter now consistently casts the parameter as UUID; the full deployed matrix passed after rebuilding.
+2. Browser accessibility diagnostics reported an unlabeled searchable manager input and a combobox without an accessible label. Wizard/reassignment command inputs now have explicit names and accessible labels, and the reassignment combobox exposes an accessible name. The rebuilt mobile flow reported no console errors, warnings, or browser issues.
+
+Post-QA validation:
+
+- Targeted ESLint for the corrected creation route and wizard/reassignment components — passed.
+- `npx tsc --noEmit --pretty false` — passed.
+- `npm run test:observations` — 16 tests passed.
+- Rebuilt production Docker image successfully after each correction.
+- `git diff --check` — passed.

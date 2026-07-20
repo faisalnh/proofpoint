@@ -63,6 +63,7 @@ import {
   formatRelativeDate,
 } from "../utils";
 import { ObservationStatusBadge } from "./ObservationStatusBadge";
+import { ObservationReassignmentDialog } from "./ObservationReassignmentDialog";
 
 const stages: Array<{
   status: ObservationStatus;
@@ -156,14 +157,21 @@ export function ObservationDetailReport({
             All observations
           </Link>
         </Button>
-        {primaryAction === "edit" && (
-          <Button asChild className="gap-2">
-            <Link href={`/observations/${observation.id}/edit`}>
-              <PencilLine className="h-4 w-4" />
-              Continue editing
-            </Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {permissions.canReassign && (
+            <ObservationReassignmentDialog
+              observationId={observation.id}
+              currentManagerId={observation.managerId}
+            />
+          )}
+          {primaryAction === "edit" && (
+            <Button asChild className="gap-2">
+              <Link href={`/observations/${observation.id}/edit`}>
+                <PencilLine className="h-4 w-4" />
+                Continue editing
+              </Link>
+            </Button>
+          )}
         {(primaryAction === "acknowledge" || primaryAction === "reopen") && (
           <ObservationActionDialog
             action={primaryAction}
@@ -174,6 +182,7 @@ export function ObservationDetailReport({
             }
           />
         )}
+        </div>
       </div>
 
       <section className="rounded-2xl border border-border/60 bg-card/80 p-6 shadow-sm lg:p-8">

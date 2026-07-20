@@ -5,9 +5,15 @@ import type {
 import type {
   ObservationAnswerInput,
   ObservationAnswerSaveResponse,
+  ObservationCreationForm,
+  ObservationCreationStaff,
   ObservationDetailResponse,
   ObservationListResponse,
+  ObservationManagerOption,
   ObservationSummaryResponse,
+  CreateObservationInput,
+  CreateObservationResponse,
+  UpdateObservationInput,
 } from "../types";
 
 async function getJson<T>(url: string): Promise<T> {
@@ -39,6 +45,59 @@ export function fetchObservationSummary() {
 
 export function fetchObservationDetail(id: string) {
   return getJson<ObservationDetailResponse>(`/api/observations/${id}`);
+}
+
+export function fetchObservationCreationStaff() {
+  return getJson<ObservationCreationStaff[]>("/api/observations/staff");
+}
+
+export function fetchObservationCreationForms(staffId: string) {
+  return getJson<ObservationCreationForm[]>(
+    `/api/observations/available-forms?staffId=${encodeURIComponent(staffId)}`,
+  );
+}
+
+export async function fetchObservationManagers(): Promise<ObservationManagerOption[]> {
+  const managers = await getJson<Array<{
+    id: string;
+    email: string;
+    profile?: { fullName: string | null };
+  }>>("/api/managers");
+  return managers.map((manager) => ({
+    id: manager.id,
+    email: manager.email,
+    fullName: manager.profile?.fullName ?? null,
+  }));
+}
+
+export async function createObservation(
+  input: CreateObservationInput,
+): Promise<CreateObservationResponse> {
+  const response = await fetch("/api/observations", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed with status ${response.status}`);
+  }
+  return response.json() as Promise<CreateObservationResponse>;
+}
+
+export async function updateObservation(
+  id: string,
+  input: UpdateObservationInput,
+): Promise<void> {
+  const response = await fetch(`/api/observations/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed with status ${response.status}`);
+  }
 }
 
 export async function saveObservationAnswer(

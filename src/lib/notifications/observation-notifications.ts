@@ -13,29 +13,55 @@ function esc(str: string | null | undefined): string {
     .replace(/'/g, "&#39;");
 }
 
-// ── Notify staff when manager creates observation ────────────────────────────
-export async function notifyObservationCreated(
-  staffEmail:     string,
-  staffName:      string,
-  rubricName:     string,
-  observationId: string
+export async function notifyObservationAssigned(
+  managerEmail: string,
+  managerName: string,
+  staffName: string,
+  rubricName: string,
+  observationId: string,
 ) {
   return sendEmail({
-    to:      staffEmail,
-    subject: `Observation Baru: ${rubricName}`,
+    to: managerEmail,
+    subject: `Observation assigned: ${rubricName}`,
     html: `<div style="font-family:Arial,sans-serif;max-width:600px;">
-      <h2>Observation Baru Ditugaskan</h2>
-      <p>Halo <strong>${esc(staffName)}</strong>,</p>
-      <p>Manager Anda telah membuat observation untuk Anda. Anda akan menerima notifikasi saat hasilnya siap untuk ditinjau.</p>
-      <table style="border-collapse:collapse;width:100%;margin:12px 0;">
-        <tr><td style="padding:6px 0;color:#555;width:120px;">Rubric</td>
-            <td style="font-weight:bold;">${esc(rubricName)}</td></tr>
-      </table>
-      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}"
-         style="display:inline-block;background:#16a34a;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
-        Lihat Observation
+      <h2>Observation Draft Assigned</h2>
+      <p>Hello <strong>${esc(managerName)}</strong>,</p>
+      <p>An observation draft for <strong>${esc(staffName)}</strong> has been assigned to you.</p>
+      <p><strong>Form:</strong> ${esc(rubricName)}</p>
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}/edit"
+         style="display:inline-block;background:#2563eb;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
+        Start Observation
       </a>
-      <p style="color:#999;font-size:12px;margin-top:24px;">Notifikasi otomatis - jangan balas email ini.</p>
+      <p style="color:#999;font-size:12px;margin-top:24px;">This is an automated notification.</p>
+    </div>`,
+  });
+}
+
+export async function notifyObservationReassigned(
+  email: string,
+  recipientName: string,
+  staffName: string,
+  rubricName: string,
+  observationId: string,
+  assigned: boolean,
+) {
+  return sendEmail({
+    to: email,
+    subject: assigned
+      ? `Observation reassigned to you: ${rubricName}`
+      : `Observation reassigned: ${rubricName}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;">
+      <h2>${assigned ? "Observation Assigned to You" : "Observation Assignment Changed"}</h2>
+      <p>Hello <strong>${esc(recipientName)}</strong>,</p>
+      <p>${assigned
+        ? `You are now responsible for the observation of <strong>${esc(staffName)}</strong>.`
+        : `The observation of <strong>${esc(staffName)}</strong> has been assigned to another manager.`}</p>
+      <p><strong>Form:</strong> ${esc(rubricName)}</p>
+      <a href="${BASE_URL}/observations/${encodeURIComponent(observationId)}${assigned ? "/edit" : ""}"
+         style="display:inline-block;background:#2563eb;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;">
+        View Observation
+      </a>
+      <p style="color:#999;font-size:12px;margin-top:24px;">This is an automated notification.</p>
     </div>`,
   });
 }

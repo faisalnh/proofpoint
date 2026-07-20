@@ -221,3 +221,61 @@ export interface ObservationDetailResponse {
   observation: ObservationDetail;
   permissions: ObservationPermissions;
 }
+
+export interface ObservationCreationStaff {
+  id: string;
+  email: string;
+  fullName: string | null;
+  department: { id: string; name: string } | null;
+  roles: string[];
+}
+
+export interface ObservationCreationForm {
+  id: string;
+  name: string;
+  description: string | null;
+  templateType: "CLASSROOM_OBSERVATION" | "GENERIC";
+  workflowId: string;
+  workflowName: string;
+  sectionCount: number;
+  indicatorCount: number;
+}
+
+export interface ObservationManagerOption {
+  id: string;
+  email: string;
+  fullName: string | null;
+}
+
+export interface CreateObservationResponse {
+  observation: {
+    id: string;
+    status: ObservationStatus;
+    title: string | null;
+    description: string | null;
+    observationDate: string | null;
+    dueAt: string;
+    staff: PersonSummary;
+    manager: PersonSummary;
+    rubric: { id: string; name: string };
+  };
+}
+
+export interface CreateObservationInput {
+  staffId: string;
+  rubricId: string;
+  workflowId?: string;
+  managerId?: string;
+  title?: string;
+  description?: string;
+  observationDate?: string;
+  dueAt: string;
+}
+
+export interface UpdateObservationInput {
+  managerId?: string;
+  title?: string;
+  description?: string;
+  observationDate?: string | null;
+  dueAt?: string | null;
+}
