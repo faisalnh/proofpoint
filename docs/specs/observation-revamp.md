@@ -2016,3 +2016,30 @@ Local test environment status:
 
 - The migrated local database remains active and can be rolled back from `backups/proofpoint-pre-observation-revamp-20260718T061737Z.dump` if needed.
 - The isolated tested container remains available at `http://localhost:3061` as `proofpoint-phase0-local`.
+
+### 2026-07-18 — Phase 4 focused editor and autosave reliability
+
+Completed:
+
+- Replaced the `/observations/[observationId]/edit` bridge redirect with a dedicated focused editor that uses document scrolling and a responsive three-region desktop layout.
+- Added desktop section navigation, mobile section selection, required-completion counts, completion/save-failure indicators, and jumps to the first incomplete required indicator.
+- Added strict SCALE, TEXT, and CHOICE controls with evidence guidance, required markers, per-item save state, and the same shared completion rules used by server submission validation.
+- Added a typed `PUT /api/observations/[id]/answers/[indicatorId]` endpoint with draft/permission checks, rubric membership validation, discriminated answer payloads, transactional upsert, status locking against submit races, normalized answer timestamps, and recalculated progress.
+- Added a reliable autosave state machine with approximately 700 ms text/note debounce, immediate choice saves, valid scale save on blur/debounce, stale request cancellation/supersession, retained failed local values, item/page retries, and React Query detail-cache updates without list invalidation on every save.
+- Added navigation protection for browser unload, internal links, and browser history while answers are unsaved, saving, or failed.
+- Added the review-and-submit dialog with required completion, incomplete indicators grouped by section, optional unanswered count, save failures, jump-to-indicator actions, and submit blocking until all required answers are valid and safely saved.
+- Added desktop and mobile sticky actions for summary navigation, save retry, save status/last-save time, and review/submit.
+- Added typed answer client contracts and unit coverage for the stable per-indicator `PUT` request.
+
+Validation completed:
+
+- `npm run test:observations` — 16 tests passed.
+- Targeted ESLint for all Phase 4 files — passed with no warnings.
+- `npx tsc --noEmit --pretty false` — passed when run after the production build; an earlier parallel run collided with `.next/types` regeneration.
+- `npm run build` — production build passed and generated `/observations/[observationId]/edit` plus `/api/observations/[id]/answers/[indicatorId]`.
+- `git diff --check` — passed.
+
+Not run:
+
+- Database-backed integration tests were not run because Phase 4 did not have authenticated route harness coverage for the new endpoint in the current integration suite.
+- Interactive browser validation was not run in this execution.

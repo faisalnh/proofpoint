@@ -3,6 +3,8 @@ import type {
   ObservationReopenInput,
 } from "../schemas";
 import type {
+  ObservationAnswerInput,
+  ObservationAnswerSaveResponse,
   ObservationDetailResponse,
   ObservationListResponse,
   ObservationSummaryResponse,
@@ -37,6 +39,28 @@ export function fetchObservationSummary() {
 
 export function fetchObservationDetail(id: string) {
   return getJson<ObservationDetailResponse>(`/api/observations/${id}`);
+}
+
+export async function saveObservationAnswer(
+  observationId: string,
+  indicatorId: string,
+  input: ObservationAnswerInput,
+  signal?: AbortSignal,
+): Promise<ObservationAnswerSaveResponse> {
+  const response = await fetch(
+    `/api/observations/${observationId}/answers/${indicatorId}`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed with status ${response.status}`);
+  }
+  return response.json() as Promise<ObservationAnswerSaveResponse>;
 }
 
 async function patchObservationTransition(

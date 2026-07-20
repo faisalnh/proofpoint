@@ -13,7 +13,7 @@ import { observationKeys } from "../api/queryKeys";
 import { observationHref, observationTitle, personName } from "../utils";
 import { ObservationCard } from "./ObservationCard";
 import { ObservationError } from "./ObservationError";
-import { ObservationPipeline } from "./ObservationPipeline";
+
 import { ObservationStatusBadge } from "./ObservationStatusBadge";
 import { ObservationSummaryCards } from "./ObservationSummaryCards";
 
@@ -59,27 +59,29 @@ export function ObservationOverview() {
         {summary.data && (
           <>
             <ObservationSummaryCards counts={summary.data.counts} role={role} />
-            <ObservationPipeline pipeline={summary.data.pipeline} />
-            <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-              <Card className="border-border/60 bg-card/80">
-                <CardHeader className="flex-row items-center justify-between space-y-0">
-                  <div><CardTitle className="text-xl">{role === "director" ? "Requires follow-up" : "Needs attention"}</CardTitle><p className="mt-1 text-sm text-muted-foreground">The highest-priority records in your current role.</p></div>
-                  <Button asChild variant="ghost" size="sm"><Link href="/observations/all?actionRequired=true">See queue</Link></Button>
+            <section className="grid min-w-0 gap-6 xl:grid-cols-[minmax(22rem,0.9fr)_minmax(0,1.6fr)]">
+              <Card className="min-w-0 border-border/60 bg-card/80">
+                <CardHeader className="gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <CardTitle className="text-xl">{role === "director" ? "Requires follow-up" : "Needs attention"}</CardTitle>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground">The highest-priority records in your current role.</p>
+                  </div>
+                  <Button asChild variant="ghost" size="sm" className="shrink-0 self-start"><Link href="/observations/all?actionRequired=true">See queue</Link></Button>
                 </CardHeader>
                 <CardContent>
                   {summary.data.needsAttention.length > 0 ? (
-                    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">{summary.data.needsAttention.map((item) => <ObservationCard key={item.id} item={item} />)}</div>
+                    <div className="grid min-w-0 gap-4">{summary.data.needsAttention.map((item) => <ObservationCard key={item.id} item={item} />)}</div>
                   ) : (
                     <EmptyOverview role={role} />
                   )}
                 </CardContent>
               </Card>
-              <Card className="border-border/60 bg-card/80">
+              <Card className="min-w-0 border-border/60 bg-card/80">
                 <CardHeader><CardTitle className="text-xl">Recent observations</CardTitle></CardHeader>
-                <CardContent className="space-y-2">
+                <CardContent className="min-w-0 space-y-2">
                   {summary.data.recent.length > 0 ? summary.data.recent.map((item) => (
-                    <Link key={item.id} href={observationHref(item)} className="flex items-center justify-between gap-4 rounded-xl border border-border/50 p-4 transition hover:border-primary/40 hover:bg-muted/30">
-                      <div className="min-w-0"><p className="truncate font-medium">{personName(item.staff)}</p><p className="mt-1 truncate text-sm text-muted-foreground">{observationTitle(item)}</p></div>
+                    <Link key={item.id} href={observationHref(item)} className="flex min-w-0 items-center justify-between gap-4 overflow-hidden rounded-xl border border-border/50 p-4 transition hover:border-primary/40 hover:bg-muted/30">
+                      <div className="min-w-0 flex-1"><p className="truncate font-medium">{personName(item.staff)}</p><p className="mt-1 truncate text-sm text-muted-foreground">{observationTitle(item)}</p></div>
                       <ObservationStatusBadge status={item.status} />
                     </Link>
                   )) : <p className="py-8 text-center text-sm text-muted-foreground">No recent observations yet.</p>}
@@ -94,7 +96,7 @@ export function ObservationOverview() {
 }
 
 function OverviewSkeleton() {
-  return <div className="space-y-6"><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-32 rounded-xl" />)}</div><Skeleton className="h-48 rounded-xl" /><div className="grid gap-6 xl:grid-cols-2"><Skeleton className="h-96 rounded-xl" /><Skeleton className="h-96 rounded-xl" /></div></div>;
+  return <div className="space-y-6"><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-32 rounded-xl" />)}</div><div className="grid gap-6 xl:grid-cols-[minmax(22rem,0.9fr)_minmax(0,1.6fr)]"><Skeleton className="h-96 rounded-xl" /><Skeleton className="h-96 rounded-xl" /></div></div>;
 }
 
 function EmptyOverview({ role }: { role: "admin" | "director" | "manager" | "staff" }) {

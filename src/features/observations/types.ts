@@ -150,6 +150,17 @@ export interface ObservationAnswer {
   updatedAt: string;
 }
 
+export type ObservationAnswerInput =
+  | { type: "SCALE"; score: number; note?: string }
+  | { type: "TEXT"; textValue: string }
+  | { type: "CHOICE"; selectedOption: string };
+
+export interface ObservationAnswerSaveResponse {
+  answer: ObservationAnswer;
+  savedAt: string;
+  progress: ObservationProgress;
+}
+
 export interface ObservationRubricIndicator {
   id: string;
   name: string;

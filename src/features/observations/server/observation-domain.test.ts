@@ -27,6 +27,7 @@ import type {
 import {
   acknowledgeObservation,
   reopenObservation,
+  saveObservationAnswer,
 } from "../api/queries";
 
 const draft = { status: "draft" as const, staffId: "staff", managerId: "manager" };
@@ -297,6 +298,67 @@ test("acknowledge and reopen clients use stable PATCH endpoints", async () => {
       url: "/api/observations/observation-1/reopen",
       method: "PATCH",
       body: JSON.stringify({ reason: "Needs score correction" }),
+    },
+  ]);
+});
+
+test("answer client uses the typed per-indicator PUT endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: Array<{
+    url: string;
+    method: string | undefined;
+    body: string | undefined;
+  }> = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({
+      url: String(input),
+      method: init?.method,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+    return new Response(
+      JSON.stringify({
+        answer: {
+          id: "answer-1",
+          indicatorId: "indicator-1",
+          observationId: "observation-1",
+          score: 82,
+          note: "Evidence",
+          evidence: null,
+          textValue: null,
+          selectedOption: null,
+          selectedOptions: null,
+          createdAt: "2026-07-18T00:00:00.000Z",
+          updatedAt: "2026-07-18T00:00:01.000Z",
+        },
+        savedAt: "2026-07-18T00:00:01.000Z",
+        progress: {
+          requiredAnswered: 1,
+          requiredTotal: 2,
+          optionalAnswered: 0,
+          optionalTotal: 0,
+          percentage: 50,
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  try {
+    const result = await saveObservationAnswer(
+      "observation-1",
+      "indicator-1",
+      { type: "SCALE", score: 82, note: "Evidence" },
+    );
+    assert.equal(result.progress.percentage, 50);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.deepEqual(requests, [
+    {
+      url: "/api/observations/observation-1/answers/indicator-1",
+      method: "PUT",
+      body: JSON.stringify({ type: "SCALE", score: 82, note: "Evidence" }),
     },
   ]);
 });
