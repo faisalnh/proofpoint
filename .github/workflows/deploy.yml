@@ -186,10 +186,17 @@ jobs:
     steps:
       - name: Call Komodo Webhook (Staging)
         env:
-          WEBHOOK_URL: ${{ secrets.KOMODO_STAGING_WEBHOOK_URL || secrets.KOMODO_WEBHOOK_URL }}
+          STAGING_WEBHOOK_URL: ${{ secrets.KOMODO_STAGING_WEBHOOK_URL }}
+          DEFAULT_WEBHOOK_URL: ${{ secrets.KOMODO_WEBHOOK_URL }}
           WEBHOOK_SECRET: ${{ secrets.KOMODO_STAGING_WEBHOOK_SECRET || secrets.KOMODO_WEBHOOK_SECRET }}
         run: |
-          if [ -z "$WEBHOOK_URL" ]; then
+          if [ -n "$STAGING_WEBHOOK_URL" ]; then
+            WEBHOOK_URL="$STAGING_WEBHOOK_URL"
+          elif [ -n "$DEFAULT_WEBHOOK_URL" ]; then
+            # Komodo encodes the expected branch in the final URL segment.
+            WEBHOOK_URL="${DEFAULT_WEBHOOK_URL%/}"
+            WEBHOOK_URL="${WEBHOOK_URL%/*}/Staging"
+          else
             echo "Error: neither KOMODO_STAGING_WEBHOOK_URL nor KOMODO_WEBHOOK_URL is configured."
             echo "Expected format: https://<komodo-host>/listener/github/procedure/proofpoint-st-redeploy/Staging"
             exit 1
