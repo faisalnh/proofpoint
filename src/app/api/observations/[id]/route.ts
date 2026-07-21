@@ -36,6 +36,7 @@ interface ObservationRow {
   reopenedAt: Date | string | null;
   submittedAt: Date | string | null;
   acknowledgedAt: Date | string | null;
+  acknowledgementResponse: string | null;
   staffEmail: string | null;
   staffName: string | null;
   staffDepartmentId: string | null;
@@ -332,6 +333,68 @@ export async function PATCH(
   }
 }
 
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const session = await getObservationSession();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const roles = (session.user as { roles?: string[] }).roles ?? [];
+    const isAdmin = roles.includes("admin");
+    const { id } = await params;
+    const observation = await queryOne<{
+      managerId: string | null;
+      status: ObservationStatusInput;
+    }>(
+      `SELECT "managerId", status
+       FROM observations
+       WHERE id = $1`,
+      [id],
+    );
+
+    if (!observation) {
+      return NextResponse.json({ error: "Observation not found." }, { status: 404 });
+    }
+    if (normalizeObservationStatus(observation.status) !== "draft") {
+      return NextResponse.json(
+        { error: "Only draft observations can be deleted." },
+        { status: 409 },
+      );
+    }
+    if (!isAdmin && observation.managerId !== session.user.id) {
+      return NextResponse.json(
+        { error: "Only an administrator or the assigned manager can delete this draft." },
+        { status: 403 },
+      );
+    }
+
+    const deleted = await queryOne<{ id: string }>(
+      `DELETE FROM observations
+       WHERE id = $1
+         AND status = 'draft'
+         AND ($2::boolean OR "managerId" = $3)
+       RETURNING id`,
+      [id, isAdmin, session.user.id],
+    );
+    if (!deleted) {
+      return NextResponse.json(
+        { error: "The draft changed before it could be deleted. Refresh and try again." },
+        { status: 409 },
+      );
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("DELETE /api/observations/[id] error:", error);
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -363,6 +426,7 @@ export async function GET(
          o.reopened_at     AS "reopenedAt",
          o.submitted_at    AS "submittedAt",
          o.acknowledged_at AS "acknowledgedAt",
+         o.acknowledgement_response AS "acknowledgementResponse",
          su.email          AS "staffEmail",
          sp.full_name      AS "staffName",
          sp.department_id  AS "staffDepartmentId",
@@ -546,7 +610,13 @@ export async function GET(
         statusTo: "draft",
         notes: "Observation created",
         createdAt: serializeDate(observation.createdAt),
-        updatedBy: null,
+        updatedBy: observation.managerId
+          ? {
+              id: observation.managerId,
+              email: observation.managerEmail ?? "",
+              profile: { fullName: observation.managerName },
+            }
+          : null,
       });
     }
 
@@ -568,6 +638,7 @@ export async function GET(
       reopenedAt: serializeNullableDate(observation.reopenedAt),
       submittedAt: serializeNullableDate(observation.submittedAt),
       acknowledgedAt: serializeNullableDate(observation.acknowledgedAt),
+      acknowledgementResponse: observation.acknowledgementResponse,
       staff: {
         id: observation.staffId,
         email: observation.staffEmail ?? "",

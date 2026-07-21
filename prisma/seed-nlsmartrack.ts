@@ -19,8 +19,13 @@ type SourceUser = {
 };
 
 type SourceTemplate = {
+  sourceId?: string;
   name: string;
   description?: string;
+  aliases?: string[];
+  isActive?: boolean;
+  observeeType?: string;
+  targets?: string[];
   sections?: Array<{
     name: string;
     weight?: number | string | null;
@@ -29,6 +34,8 @@ type SourceTemplate = {
       description?: string;
       questionType?: "SCALE" | "CHOICE" | "TEXT";
       scoreOptions?: unknown;
+      isRequired?: boolean;
+      placeholderText?: string;
     }>;
   }>;
 };
@@ -60,6 +67,10 @@ type SourceObservation = {
   acknowledged_at?: string;
   feedback?: string;
   answers?: Array<{
+    sectionName?: string;
+    section_name?: string;
+    indicatorOccurrence?: number;
+    indicator_occurrence?: number;
     indicatorName?: string;
     indicator_name?: string;
     score?: number;
@@ -123,7 +134,15 @@ function mapStatus(
 function dateOrNull(value: unknown): Date | null {
   const raw = text(value);
   if (!raw) return null;
-  const date = new Date(raw);
+  const legacyLocalTimestamp = raw.match(
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/,
+  );
+  // These legacy fields map to PostgreSQL `timestamp without time zone` columns.
+  // Preserve the NLSSmartTrack Jakarta wall-clock value instead of shifting it.
+  const normalized = legacyLocalTimestamp
+    ? `${legacyLocalTimestamp[1]}T${legacyLocalTimestamp[2]}Z`
+    : raw;
+  const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
@@ -380,88 +399,302 @@ async function ensureDepartmentRole(
   return created!.id;
 }
 
+function normalizedIndicatorKey(value: unknown): string | null {
+  const normalized = text(value)
+    ?.replace(/^\s*\d+\.\s+/, "")
+    .replace(/\s*:\s*$/, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  return normalized || null;
+}
+
+async function findTemplate(
+  client: PrismaClient,
+  template: SourceTemplate,
+): Promise<{ id: string } | null> {
+  const candidates = [template.name, ...(template.aliases ?? [])]
+    .map(text)
+    .filter(Boolean) as string[];
+
+  if (template.sourceId) {
+    const migrated = await one<{ id: string }>(
+      client,
+      `SELECT rt.id
+         FROM migration_log ml
+         JOIN rubric_templates rt ON rt.id::text = ml.target_id
+        WHERE ml.entity_type = 'rubric_template'
+          AND ml.source_id = $1
+        LIMIT 1`,
+      template.sourceId,
+    );
+    if (migrated) return migrated;
+  }
+
+  for (const candidate of candidates) {
+    const rubric = await one<{ id: string }>(
+      client,
+      `SELECT id FROM rubric_templates WHERE lower(name) = lower($1) LIMIT 1`,
+      candidate,
+    );
+    if (rubric) return rubric;
+  }
+  return null;
+}
+
+async function syncTemplateStructure(
+  client: PrismaClient,
+  templateId: string,
+  template: SourceTemplate,
+): Promise<void> {
+  const sections = template.sections?.length
+    ? template.sections
+    : [
+        {
+          name: "General",
+          indicators: [
+            { name: "Overall Observation", questionType: "TEXT" as const },
+          ],
+        },
+      ];
+  const existingIndicators = await many<{
+    id: string;
+    name: string;
+    section_id: string;
+    answer_count: string;
+  }>(
+    client,
+    `SELECT ri.id, ri.name, ri.section_id,
+            COUNT(oa.id)::text AS answer_count
+       FROM rubric_indicators ri
+       JOIN rubric_sections rs ON rs.id = ri.section_id
+       LEFT JOIN observation_answers oa ON oa.indicator_id = ri.id
+      WHERE rs.template_id = $1
+      GROUP BY ri.id, ri.name, ri.section_id, rs.sort_order, ri.sort_order
+      ORDER BY rs.sort_order, ri.sort_order`,
+    templateId,
+  );
+  const availableByName = new Map<string, typeof existingIndicators>();
+  for (const indicator of existingIndicators) {
+    const indicatorKey = normalizedIndicatorKey(indicator.name);
+    if (!indicatorKey) continue;
+    const matches = availableByName.get(indicatorKey) ?? [];
+    matches.push(indicator);
+    availableByName.set(indicatorKey, matches);
+  }
+  const usedIndicatorIds = new Set<string>();
+
+  for (const [sectionIndex, section] of sections.entries()) {
+    const sectionName = text(section.name) ?? `Section ${sectionIndex + 1}`;
+    let sectionRow = await one<{ id: string }>(
+      client,
+      `SELECT id FROM rubric_sections
+        WHERE template_id = $1 AND lower(name) = lower($2)
+        ORDER BY sort_order LIMIT 1`,
+      templateId,
+      sectionName,
+    );
+    if (!sectionRow) {
+      sectionRow = await one<{ id: string }>(
+        client,
+        `INSERT INTO rubric_sections (id, template_id, name, weight, sort_order, created_at)
+         VALUES ($1, $2, $3, $4, $5, NOW()) RETURNING id`,
+        randomUUID(),
+        templateId,
+        sectionName,
+        section.weight ?? 0,
+        sectionIndex,
+      );
+    } else {
+      await exec(
+        client,
+        `UPDATE rubric_sections SET name = $1, weight = $2, sort_order = $3 WHERE id = $4`,
+        sectionName,
+        section.weight ?? 0,
+        sectionIndex,
+        sectionRow.id,
+      );
+    }
+
+    const indicators = section.indicators?.length
+      ? section.indicators
+      : [{ name: "Overall Observation", questionType: "TEXT" as const }];
+    for (const [indicatorIndex, indicator] of indicators.entries()) {
+      const indicatorName =
+        text(indicator.name) ?? `Indicator ${indicatorIndex + 1}`;
+      const indicatorKey = normalizedIndicatorKey(indicatorName);
+      const reusable = indicatorKey
+        ? availableByName
+            .get(indicatorKey)
+            ?.find((candidate) => !usedIndicatorIds.has(candidate.id))
+        : undefined;
+      const indicatorId = reusable?.id ?? randomUUID();
+
+      if (reusable) {
+        usedIndicatorIds.add(reusable.id);
+        await exec(
+          client,
+          `UPDATE rubric_indicators
+              SET section_id = $1,
+                  name = $2,
+                  description = $3,
+                  sort_order = $4,
+                  question_type = $5::"IndicatorQuestionType",
+                  score_options = $6::jsonb,
+                  placeholder_text = $7,
+                  is_required = $8
+            WHERE id = $9`,
+          sectionRow!.id,
+          indicatorName,
+          text(indicator.description),
+          indicatorIndex,
+          indicator.questionType ?? "SCALE",
+          JSON.stringify(indicator.scoreOptions ?? null),
+          text(indicator.placeholderText),
+          indicator.isRequired ?? true,
+          reusable.id,
+        );
+      } else {
+        usedIndicatorIds.add(indicatorId);
+        await exec(
+          client,
+          `INSERT INTO rubric_indicators
+             (id, section_id, name, description, sort_order, question_type, score_options, placeholder_text, is_required, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6::"IndicatorQuestionType", $7::jsonb, $8, $9, NOW())`,
+          indicatorId,
+          sectionRow!.id,
+          indicatorName,
+          text(indicator.description),
+          indicatorIndex,
+          indicator.questionType ?? "SCALE",
+          JSON.stringify(indicator.scoreOptions ?? null),
+          text(indicator.placeholderText),
+          indicator.isRequired ?? true,
+        );
+      }
+    }
+  }
+
+  const leftovers = existingIndicators.filter(
+    (indicator) => !usedIndicatorIds.has(indicator.id),
+  );
+  const answeredLeftovers = leftovers.filter(
+    (indicator) => Number(indicator.answer_count) > 0,
+  );
+  if (answeredLeftovers.length > 0) {
+    const archiveName = `Legacy Imported Answers — ${template.name}`;
+    let archiveTemplate = await one<{ id: string }>(
+      client,
+      `SELECT id FROM rubric_templates WHERE name = $1 LIMIT 1`,
+      archiveName,
+    );
+    if (!archiveTemplate) {
+      archiveTemplate = await one<{ id: string }>(
+        client,
+        `INSERT INTO rubric_templates
+           (id, name, description, is_global, is_active, template_type, created_at, updated_at)
+         VALUES ($1, $2, $3, false, false, 'CLASSROOM_OBSERVATION', NOW(), NOW())
+         RETURNING id`,
+        randomUUID(),
+        archiveName,
+        `Archived unmatched answer fields from ${template.name}.`,
+      );
+    }
+    let legacySection = await one<{ id: string }>(
+      client,
+      `SELECT id FROM rubric_sections
+        WHERE template_id = $1 AND name = 'Legacy Imported Answers'
+        LIMIT 1`,
+      archiveTemplate!.id,
+    );
+    if (!legacySection) {
+      legacySection = await one<{ id: string }>(
+        client,
+        `INSERT INTO rubric_sections (id, template_id, name, weight, sort_order, created_at)
+         VALUES ($1, $2, 'Legacy Imported Answers', 0, 0, NOW()) RETURNING id`,
+        randomUUID(),
+        archiveTemplate!.id,
+      );
+    }
+    const archiveSort = await one<{ next_sort: number }>(
+      client,
+      `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort
+         FROM rubric_indicators WHERE section_id = $1`,
+      legacySection!.id,
+    );
+    for (const [index, indicator] of answeredLeftovers.entries()) {
+      await exec(
+        client,
+        `UPDATE rubric_indicators
+            SET section_id = $1, sort_order = $2, is_required = false
+          WHERE id = $3`,
+        legacySection!.id,
+        (archiveSort?.next_sort ?? 0) + index,
+        indicator.id,
+      );
+    }
+  }
+
+  const unusedIds = leftovers
+    .filter((indicator) => Number(indicator.answer_count) === 0)
+    .map((indicator) => indicator.id);
+  for (const indicatorId of unusedIds) {
+    await exec(client, `DELETE FROM rubric_indicators WHERE id = $1`, indicatorId);
+  }
+  await exec(
+    client,
+    `DELETE FROM rubric_sections rs
+      WHERE rs.template_id = $1
+        AND NOT EXISTS (
+          SELECT 1 FROM rubric_indicators ri WHERE ri.section_id = rs.id
+        )`,
+    templateId,
+  );
+}
+
 async function ensureTemplate(
   client: PrismaClient,
   template: SourceTemplate,
   workflowId: string,
 ): Promise<string> {
   const name = text(template.name) ?? "NLSmartrack Observation";
-  let rubric = await one<{ id: string }>(
-    client,
-    `SELECT id FROM rubric_templates WHERE lower(name) = lower($1) LIMIT 1`,
-    name,
-  );
+  let rubric = await findTemplate(client, template);
   if (!rubric) {
     rubric = await one<{ id: string }>(
       client,
       `INSERT INTO rubric_templates (id, name, description, is_global, is_active, template_type, created_at, updated_at)
-       VALUES ($1, $2, $3, true, true, 'CLASSROOM_OBSERVATION', NOW(), NOW()) RETURNING id`,
+       VALUES ($1, $2, $3, true, $4, 'CLASSROOM_OBSERVATION', NOW(), NOW()) RETURNING id`,
       randomUUID(),
       name,
       text(template.description) ?? "Migrated from NLSmartrack.",
+      template.isActive ?? true,
+    );
+  } else {
+    await exec(
+      client,
+      `UPDATE rubric_templates
+          SET name = $1, description = $2, is_active = $3, updated_at = NOW()
+        WHERE id = $4`,
+      name,
+      text(template.description) ?? "Migrated from NLSmartrack.",
+      template.isActive ?? true,
+      rubric.id,
     );
   }
   if (!rubric) throw new Error(`Failed to create rubric template ${name}.`);
 
-  const sectionCount = await one<{ count: string }>(
-    client,
-    `SELECT COUNT(*)::text AS count FROM rubric_sections WHERE template_id = $1`,
-    rubric.id,
-  );
-  if (Number(sectionCount?.count ?? 0) === 0) {
-    const sections = template.sections?.length
-      ? template.sections
-      : [
-          {
-            name: "General",
-            indicators: [
-              { name: "Overall Observation", questionType: "TEXT" as const },
-            ],
-          },
-        ];
+  await syncTemplateStructure(client, rubric.id, template);
 
-    for (
-      let sectionIndex = 0;
-      sectionIndex < sections.length;
-      sectionIndex += 1
-    ) {
-      const section = sections[sectionIndex];
-      const sectionRow = await one<{ id: string }>(
-        client,
-        `INSERT INTO rubric_sections (id, template_id, name, weight, sort_order, created_at)
-         VALUES ($1, $2, $3, $4, $5, NOW()) RETURNING id`,
-        randomUUID(),
-        rubric.id,
-        text(section.name) ?? `Section ${sectionIndex + 1}`,
-        section.weight ?? 0,
-        sectionIndex,
-      );
-
-      const indicators = section.indicators?.length
-        ? section.indicators
-        : [{ name: "Overall Observation", questionType: "TEXT" as const }];
-
-      for (
-        let indicatorIndex = 0;
-        indicatorIndex < indicators.length;
-        indicatorIndex += 1
-      ) {
-        const indicator = indicators[indicatorIndex];
-        await exec(
-          client,
-          `INSERT INTO rubric_indicators
-             (id, section_id, name, description, sort_order, question_type, score_options, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6::"IndicatorQuestionType", $7::jsonb, NOW())`,
-          randomUUID(),
-          sectionRow!.id,
-          text(indicator.name) ?? `Indicator ${indicatorIndex + 1}`,
-          text(indicator.description),
-          indicatorIndex,
-          indicator.questionType ?? "SCALE",
-          JSON.stringify(indicator.scoreOptions ?? null),
-        );
-      }
-    }
+  for (const alias of template.aliases ?? []) {
+    await exec(
+      client,
+      `UPDATE rubric_templates
+          SET is_active = false, updated_at = NOW()
+        WHERE id <> $1
+          AND template_type = 'CLASSROOM_OBSERVATION'
+          AND lower(name) = lower($2)`,
+      rubric.id,
+      alias,
+    );
   }
 
   const departmentRoles = await many<{ id: string }>(
@@ -489,7 +722,7 @@ async function ensureTemplate(
     `INSERT INTO migration_log (entity_type, source_id, target_id, notes)
      VALUES ('rubric_template', $1, $2, 'imported from NLSmartrack')
      ON CONFLICT (entity_type, source_id) DO UPDATE SET target_id = EXCLUDED.target_id, status = 'success', migrated_at = NOW()`,
-    name,
+    text(template.sourceId) ?? name,
     rubric.id,
   );
 
@@ -581,37 +814,90 @@ function inferQuestionType(
 async function ensureIndicator(
   client: PrismaClient,
   templateId: string,
+  sectionName: string | null,
+  indicatorOccurrence: number,
   indicatorName: string,
-  questionType: "SCALE" | "TEXT" | "CHOICE" = "SCALE",
-): Promise<string | null> {
-  const existing = await one<{ id: string }>(
+  fallbackQuestionType: "SCALE" | "TEXT" | "CHOICE" = "SCALE",
+): Promise<{
+  id: string;
+  questionType: "SCALE" | "TEXT" | "CHOICE";
+} | null> {
+  const existing = await one<{
+    id: string;
+    question_type: "SCALE" | "TEXT" | "CHOICE";
+  }>(
     client,
-    `SELECT ri.id
+    `SELECT ri.id, ri.question_type::text AS question_type
      FROM rubric_indicators ri
      JOIN rubric_sections rs ON rs.id = ri.section_id
     WHERE rs.template_id::text = $1::text
       AND lower(regexp_replace(regexp_replace(ri.name, '^\\s*\\d+\\.\\s+', ''), '\\s*:\\s*$', '')) = lower($2)
+      AND ($3::text IS NULL OR lower(rs.name) = lower($3))
     ORDER BY rs.sort_order ASC, ri.sort_order ASC
+    OFFSET $4
     LIMIT 1`,
     templateId,
     indicatorName,
+    sectionName,
+    indicatorOccurrence,
   );
-  if (existing) return existing.id;
+  if (existing) {
+    return { id: existing.id, questionType: existing.question_type };
+  }
+
+  const sourceTemplate = await one<{ name: string }>(
+    client,
+    `SELECT name FROM rubric_templates WHERE id::text = $1::text LIMIT 1`,
+    templateId,
+  );
+  const archiveName = `Legacy Imported Answers — ${sourceTemplate?.name ?? templateId}`;
+  let archiveTemplate = await one<{ id: string }>(
+    client,
+    `SELECT id FROM rubric_templates WHERE name = $1 LIMIT 1`,
+    archiveName,
+  );
+  if (!archiveTemplate) {
+    archiveTemplate = await one<{ id: string }>(
+      client,
+      `INSERT INTO rubric_templates
+         (id, name, description, is_global, is_active, template_type, created_at, updated_at)
+       VALUES ($1, $2, $3, false, false, 'CLASSROOM_OBSERVATION', NOW(), NOW())
+       RETURNING id`,
+      randomUUID(),
+      archiveName,
+      `Archived unmatched answer fields from ${sourceTemplate?.name ?? "an imported template"}.`,
+    );
+  }
 
   let section = await one<{ id: string }>(
     client,
-    `SELECT id FROM rubric_sections WHERE template_id::text = $1::text ORDER BY sort_order ASC LIMIT 1`,
-    templateId,
+    `SELECT id FROM rubric_sections
+      WHERE template_id = $1 AND name = 'Legacy Imported Answers'
+      LIMIT 1`,
+    archiveTemplate!.id,
   );
-
   if (!section) {
     section = await one<{ id: string }>(
       client,
       `INSERT INTO rubric_sections (id, template_id, name, weight, sort_order, created_at)
-       VALUES ($1, $2, 'General', 0, 0, NOW()) RETURNING id`,
+       VALUES ($1, $2, 'Legacy Imported Answers', 0, 0, NOW()) RETURNING id`,
       randomUUID(),
-      templateId,
+      archiveTemplate!.id,
     );
+  }
+
+  const archivedExisting = await one<{ id: string }>(
+    client,
+    `SELECT ri.id
+       FROM rubric_indicators ri
+      WHERE ri.section_id = $1
+        AND lower(regexp_replace(regexp_replace(ri.name, '^\\s*\\d+\\.\\s+', ''), '\\s*:\\s*$', '')) = lower($2)
+      LIMIT 1`,
+    section!.id,
+    indicatorName,
+  );
+  if (archivedExisting) {
+    return { id: archivedExisting.id, questionType: fallbackQuestionType };
   }
 
   const sort = await one<{ sort_order: number }>(
@@ -622,16 +908,18 @@ async function ensureIndicator(
 
   const created = await one<{ id: string }>(
     client,
-    `INSERT INTO rubric_indicators (id, section_id, name, sort_order, question_type, created_at)
-   VALUES ($1, $2, $3, $4, $5::"IndicatorQuestionType", NOW()) RETURNING id`,
+    `INSERT INTO rubric_indicators (id, section_id, name, sort_order, question_type, is_required, created_at)
+   VALUES ($1, $2, $3, $4, $5::"IndicatorQuestionType", false, NOW()) RETURNING id`,
     randomUUID(),
     section!.id,
     indicatorName,
     sort?.sort_order ?? 0,
-    questionType,
+    fallbackQuestionType,
   );
 
-  return created?.id ?? null;
+  return created
+    ? { id: created.id, questionType: fallbackQuestionType }
+    : null;
 }
 
 async function ensureImportedObservation(
@@ -695,8 +983,8 @@ async function ensureImportedObservation(
     await exec(
       client,
       `INSERT INTO observations
-         (id, "staffId", "managerId", template_id, status, created_at, updated_at, submitted_at, acknowledged_at, nlsmartrack_id)
-       VALUES ($1, $2, $3, $4, $5::"ObservationStatus", $6, NOW(), $7, $8, $9)`,
+         (id, "staffId", "managerId", template_id, status, created_at, updated_at, submitted_at, acknowledged_at, acknowledgement_response, observation_date, nlsmartrack_id)
+       VALUES ($1, $2, $3, $4, $5::"ObservationStatus", $6, NOW(), $7, $8, $9, $6, $10)`,
       observationId,
       staffId,
       managerId,
@@ -705,6 +993,7 @@ async function ensureImportedObservation(
       createdAt,
       submittedAt,
       acknowledgedAt,
+      status === "acknowledged" ? text(obs.feedback) : null,
       sourceId,
     );
   } else {
@@ -718,8 +1007,10 @@ async function ensureImportedObservation(
               created_at = $5,
               updated_at = NOW(),
               submitted_at = $6,
-              acknowledged_at = $7
-        WHERE id = $8`,
+              acknowledged_at = $7,
+              acknowledgement_response = $8,
+              observation_date = $5
+        WHERE id = $9`,
       managerId,
       staffId,
       templateId,
@@ -727,35 +1018,35 @@ async function ensureImportedObservation(
       createdAt,
       submittedAt,
       acknowledgedAt,
+      status === "acknowledged" ? text(obs.feedback) : null,
       observationId,
     );
   }
 
-  if (obs.answers?.length) {
-    await exec(
-      client,
-      `DELETE FROM observation_answers WHERE observation_id = $1`,
-      observationId,
-    );
-  }
+  await exec(
+    client,
+    `DELETE FROM observation_answers WHERE observation_id = $1`,
+    observationId,
+  );
 
-  const answers = obs.answers?.length
-    ? obs.answers
-    : [{ indicatorName: "Overall Observation", note: obs.feedback }];
+  const answers = obs.answers ?? [];
   for (const answer of answers) {
     const indicatorName = normalizeIndicatorName(
       text(answer.indicatorName ?? answer.indicator_name) ??
         "Overall Observation",
     );
     const answerNote = text(answer.note);
-    const questionType = inferQuestionType(indicatorName, answerNote);
-    const indicatorId = await ensureIndicator(
+    const inferredQuestionType = inferQuestionType(indicatorName, answerNote);
+    const indicator = await ensureIndicator(
       client,
       templateId,
+      text(answer.sectionName ?? answer.section_name),
+      answer.indicatorOccurrence ?? answer.indicator_occurrence ?? 0,
       indicatorName,
-      questionType,
+      inferredQuestionType,
     );
-    if (!indicatorId) continue;
+    if (!indicator) continue;
+    const questionType = indicator.questionType;
 
     await exec(
       client,
@@ -769,9 +1060,9 @@ async function ensureImportedObservation(
          updated_at = NOW()`,
       randomUUID(),
       observationId,
-      indicatorId,
+      indicator.id,
       questionType === "TEXT" ? 0 : (answer.score ?? 0),
-      answerNote,
+      null,
       questionType === "TEXT" ? answerNote : null,
       questionType === "CHOICE" ? answerNote : null,
     );
@@ -883,7 +1174,10 @@ export async function seedNlsmartrack(client: PrismaClient): Promise<void> {
   const templateMap = new Map<string, string>();
   for (const template of normalizeTemplates(data)) {
     const templateId = await ensureTemplate(client, template, workflowId);
-    templateMap.set(template.name.toLowerCase(), templateId);
+    for (const alias of [template.name, ...(template.aliases ?? [])]) {
+      const aliasKey = key(alias);
+      if (aliasKey) templateMap.set(aliasKey, templateId);
+    }
   }
 
   let imported = 0;
@@ -904,7 +1198,7 @@ export async function seedNlsmartrack(client: PrismaClient): Promise<void> {
   await cleanupUnusedPollutedIndicators(client);
 
   console.log(
-    `NLSmartrack seed completed: ${users.length} users, ${templateMap.size} templates, ${imported} observations imported, ${updated} updated, ${errors} errors.`,
+    `NLSmartrack seed completed: ${users.length} users, ${new Set(templateMap.values()).size} templates, ${imported} observations imported, ${updated} updated, ${errors} errors.`,
   );
 }
 

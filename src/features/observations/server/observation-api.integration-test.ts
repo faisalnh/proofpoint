@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { pool, query, queryOne } from "@/lib/db";
 import { POST as createObservationRoute } from "@/app/api/observations/route";
 import {
+  DELETE as deleteObservationRoute,
   GET as getObservationRoute,
   PATCH as updateObservationRoute,
 } from "@/app/api/observations/[id]/route";
@@ -666,6 +667,72 @@ async function responseBody<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+test("draft deletion is limited to administrators and the assigned manager", async () => {
+  let fixture: WorkflowFixture | null = null;
+  try {
+    fixture = await insertWorkflowFixture();
+    const managerDraftId = randomUUID();
+    const adminDraftId = randomUUID();
+    const submittedId = randomUUID();
+    fixture.observationIds.push(managerDraftId, adminDraftId, submittedId);
+
+    await query(
+      `INSERT INTO observations
+         (id, "staffId", "managerId", template_id, status, created_at, updated_at)
+       VALUES
+         ($1, $2, $3, $4, 'draft', NOW(), NOW()),
+         ($5, $2, $3, $4, 'draft', NOW(), NOW()),
+         ($6, $2, $3, $4, 'submitted', NOW(), NOW())`,
+      [
+        managerDraftId,
+        fixture.staffA.id,
+        fixture.managerA.id,
+        fixture.rubricAId,
+        adminDraftId,
+        submittedId,
+      ],
+    );
+
+    setObservationTestActor(fixture.managerB);
+    const forbiddenResponse = await deleteObservationRoute(
+      jsonRequest(`http://localhost/api/observations/${managerDraftId}`, "DELETE"),
+      { params: Promise.resolve({ id: managerDraftId }) },
+    );
+    assert.equal(forbiddenResponse.status, 403);
+
+    setObservationTestActor(fixture.managerA);
+    const managerDeleteResponse = await deleteObservationRoute(
+      jsonRequest(`http://localhost/api/observations/${managerDraftId}`, "DELETE"),
+      { params: Promise.resolve({ id: managerDraftId }) },
+    );
+    assert.equal(managerDeleteResponse.status, 200);
+    assert.equal(
+      await queryOne(`SELECT id FROM observations WHERE id = $1`, [managerDraftId]),
+      null,
+    );
+
+    const submittedResponse = await deleteObservationRoute(
+      jsonRequest(`http://localhost/api/observations/${submittedId}`, "DELETE"),
+      { params: Promise.resolve({ id: submittedId }) },
+    );
+    assert.equal(submittedResponse.status, 409);
+
+    setObservationTestActor(fixture.admin);
+    const adminDeleteResponse = await deleteObservationRoute(
+      jsonRequest(`http://localhost/api/observations/${adminDraftId}`, "DELETE"),
+      { params: Promise.resolve({ id: adminDraftId }) },
+    );
+    assert.equal(adminDeleteResponse.status, 200);
+    assert.equal(
+      await queryOne(`SELECT id FROM observations WHERE id = $1`, [adminDraftId]),
+      null,
+    );
+  } finally {
+    setObservationTestActor(null);
+    if (fixture) await cleanupWorkflowFixture(fixture);
+  }
+});
+
 test("Phase 6 routes enforce creation rules, privacy, lifecycle, reassignment, and canonical response fields", async () => {
   let fixture: WorkflowFixture | null = null;
   try {
@@ -789,6 +856,7 @@ test("Phase 6 routes enforce creation rules, privacy, lifecycle, reassignment, a
       jsonRequest(
         `http://localhost/api/observations/${created.observation.id}/acknowledge`,
         "PATCH",
+        { response: "I have reviewed and understood this observation." },
       ) as Parameters<typeof acknowledgeObservationRoute>[0],
       { params: Promise.resolve({ id: created.observation.id }) },
     );

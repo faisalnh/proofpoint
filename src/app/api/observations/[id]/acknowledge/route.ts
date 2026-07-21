@@ -26,6 +26,7 @@ interface AcknowledgeObservationRow {
   managerId: string | null;
   status: ObservationStatus;
   acknowledgedAt: Date | string | null;
+  acknowledgementResponse: string | null;
   staffEmail: string;
   staffName: string | null;
   managerEmail: string | null;
@@ -50,7 +51,7 @@ function serializeDate(value: Date | string): string {
 }
 
 export async function PATCH(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -60,6 +61,11 @@ export async function PATCH(
 
     const userId = session.user.id as string;
     const { id } = await params;
+    const body = (await request.json().catch(() => ({}))) as {
+      response?: unknown;
+    };
+    const acknowledgementResponse =
+      typeof body.response === "string" ? body.response.trim() : "";
 
     // Load full observation with staff/manager info
     const observation = await queryOne<AcknowledgeObservationRow>(
@@ -69,6 +75,7 @@ export async function PATCH(
          o."managerId",
          o.status,
          o.acknowledged_at AS "acknowledgedAt",
+         o.acknowledgement_response AS "acknowledgementResponse",
          su.email AS "staffEmail",
          sp.full_name AS "staffName",
          mu.email AS "managerEmail",
@@ -112,6 +119,7 @@ export async function PATCH(
           : null,
         staffId: observation.staffId,
         managerId: observation.managerId,
+        acknowledgementResponse: observation.acknowledgementResponse,
       });
     }
 
@@ -126,6 +134,19 @@ export async function PATCH(
         { status: observation.status === "submitted" ? 403 : 400 },
       );
 
+    if (acknowledgementResponse.length < 10) {
+      return NextResponse.json(
+        { error: "Acknowledgement response must be at least 10 characters." },
+        { status: 400 },
+      );
+    }
+    if (acknowledgementResponse.length > 2000) {
+      return NextResponse.json(
+        { error: "Acknowledgement response must be 2000 characters or fewer." },
+        { status: 400 },
+      );
+    }
+
     assertObservationTransition("submitted", "acknowledged");
 
     const client = await pool.connect();
@@ -136,6 +157,7 @@ export async function PATCH(
         `UPDATE observations
          SET status = 'acknowledged',
              acknowledged_at = NOW(),
+             acknowledgement_response = $2,
              updated_at = NOW()
          WHERE id = $1 AND status = 'submitted'
          RETURNING
@@ -144,7 +166,7 @@ export async function PATCH(
            acknowledged_at AS "acknowledgedAt",
            "staffId",
            "managerId"`,
-        [id],
+        [id, acknowledgementResponse],
       );
       const updatedRow = updateResult.rows[0];
       if (!updatedRow) throw new Error("Observation status changed before acknowledgement.");
@@ -158,9 +180,7 @@ export async function PATCH(
           randomUUID(),
           id,
           userId,
-          `Acknowledged by staff: ${
-            observation.staffName ?? observation.staffEmail ?? "unknown"
-          }`,
+          acknowledgementResponse,
         ],
       );
       await client.query("COMMIT");
@@ -212,6 +232,7 @@ export async function PATCH(
       acknowledgedAt: serializeDate(updated.acknowledgedAt),
       staffId: updated.staffId,
       managerId: updated.managerId,
+      acknowledgementResponse,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

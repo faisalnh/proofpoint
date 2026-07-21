@@ -3,6 +3,7 @@ import type {
   ObservationReopenInput,
 } from "../schemas";
 import type {
+  ObservationAcknowledgeInput,
   ObservationAnswerInput,
   ObservationAnswerSaveResponse,
   ObservationCreationForm,
@@ -100,6 +101,16 @@ export async function updateObservation(
   }
 }
 
+export async function deleteObservation(id: string): Promise<void> {
+  const response = await fetch(`/api/observations/${id}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error || `Request failed with status ${response.status}`);
+  }
+}
+
 export async function saveObservationAnswer(
   observationId: string,
   indicatorId: string,
@@ -142,8 +153,11 @@ export function submitObservation(id: string): Promise<void> {
   return patchObservationTransition(id, "submit");
 }
 
-export function acknowledgeObservation(id: string): Promise<void> {
-  return patchObservationTransition(id, "acknowledge");
+export function acknowledgeObservation(
+  id: string,
+  input: ObservationAcknowledgeInput,
+): Promise<void> {
+  return patchObservationTransition(id, "acknowledge", input);
 }
 
 export function reopenObservation(

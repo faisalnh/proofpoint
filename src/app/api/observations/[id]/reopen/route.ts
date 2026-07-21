@@ -95,6 +95,7 @@ export async function PATCH(
              reopened_at = NOW(),
              submitted_at = NULL,
              acknowledged_at = NULL,
+             acknowledgement_response = NULL,
              updated_at = NOW()
          WHERE id = $1 AND status = $2
          RETURNING id`,

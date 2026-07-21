@@ -180,6 +180,7 @@ export async function PATCH(
          SET status = 'submitted',
              submitted_at = NOW(),
              acknowledged_at = NULL,
+             acknowledgement_response = NULL,
              updated_at = NOW()
          WHERE id = $1 AND status = 'draft'
          RETURNING

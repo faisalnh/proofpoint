@@ -455,8 +455,9 @@ model Observation {
   observationDate DateTime?         @map("observation_date")
   dueAt           DateTime?         @map("due_at")
   reopenedAt      DateTime?         @map("reopened_at")
-  submittedAt     DateTime?         @map("submitted_at")
-  acknowledgedAt  DateTime?         @map("acknowledged_at")
+  submittedAt            DateTime? @map("submitted_at")
+  acknowledgedAt         DateTime? @map("acknowledged_at")
+  acknowledgementResponse String?  @map("acknowledgement_response") @db.Text
 
   staff   User           @relation("StaffObservations", fields: [staffId], references: [id], onDelete: Cascade)
   manager User?          @relation("ManagerObservations", fields: [managerId], references: [id], onDelete: SetNull)

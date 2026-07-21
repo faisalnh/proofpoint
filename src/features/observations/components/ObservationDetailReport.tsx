@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +16,7 @@ import {
   LockKeyhole,
   PencilLine,
   RefreshCcw,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -39,6 +41,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
   acknowledgeObservation,
+  deleteObservation,
   reopenObservation,
 } from "../api/queries";
 import { observationKeys } from "../api/queryKeys";
@@ -46,8 +49,6 @@ import { OBSERVATION_STATUS } from "../constants";
 import {
   getObservationAgeStart,
   getObservationPrimaryAction,
-  getObservationStageActivity,
-  getObservationStageTimestamp,
   shouldShowObservationResponses,
   sortObservationActivity,
 } from "../detailPresentation";
@@ -72,7 +73,7 @@ const stages: Array<{
 }> = [
   { status: "draft", label: "Draft", icon: FileText },
   { status: "submitted", label: "Awaiting acknowledgement", icon: Clock3 },
-  { status: "acknowledged", label: "Completed", icon: CheckCircle2 },
+  { status: "acknowledged", label: "Complete", icon: CheckCircle2 },
 ];
 
 const stageIndex: Record<ObservationStatus, number> = {
@@ -117,6 +118,7 @@ export function ObservationDetailReport({
   detail: ObservationDetailResponse;
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { observation, permissions } = detail;
   const primaryAction = getObservationPrimaryAction(permissions);
   const showResponses = shouldShowObservationResponses(permissions);
@@ -128,7 +130,11 @@ export function ObservationDetailReport({
       kind: "acknowledge" | "reopen";
       reason?: string;
     }) => {
-      if (kind === "acknowledge") return acknowledgeObservation(observation.id);
+      if (kind === "acknowledge") {
+        return acknowledgeObservation(observation.id, {
+          response: reason ?? "",
+        });
+      }
       return reopenObservation(observation.id, { reason: reason ?? "" });
     },
     onSuccess: async (_result, variables) => {
@@ -139,6 +145,20 @@ export function ObservationDetailReport({
         queryClient.invalidateQueries({ queryKey: ["notifications"] }),
       ]);
       toast.success(actionContent[variables.kind].success);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: () => deleteObservation(observation.id),
+    onSuccess: async () => {
+      queryClient.removeQueries({ queryKey: observationKeys.detail(observation.id) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: observationKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: observationKeys.summary() }),
+      ]);
+      toast.success("Draft observation deleted.");
+      router.push("/observations/all");
     },
     onError: (error) => toast.error(error.message),
   });
@@ -158,6 +178,38 @@ export function ObservationDetailReport({
           </Link>
         </Button>
         <div className="flex flex-wrap gap-2">
+          {permissions.canDelete && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="destructive" className="gap-2">
+                  <Trash2 className="h-4 w-4" />
+                  Delete draft
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete this draft observation?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This permanently deletes the draft and all saved responses. This action cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={remove.isPending}>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    disabled={remove.isPending}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      remove.mutate();
+                    }}
+                  >
+                    {remove.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Delete draft
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           {permissions.canReassign && (
             <ObservationReassignmentDialog
               observationId={observation.id}
@@ -291,6 +343,22 @@ export function ObservationDetailReport({
             </CardContent>
           </Card>
 
+          {observation.acknowledgementResponse && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Acknowledgement response</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="whitespace-pre-wrap text-sm leading-6">
+                  {observation.acknowledgementResponse}
+                </p>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  By {personName(observation.staff, "Unknown staff")}
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           {observation.progress && (
             <Card>
               <CardHeader>
@@ -345,13 +413,31 @@ function ObservationLifecycle({
         <ol className="grid gap-4 md:grid-cols-3">
           {stages.map((stage, index) => {
             const Icon = stage.icon;
-            const timestamp = getObservationStageTimestamp(observation, stage.status);
-            const stageActivity = getObservationStageActivity(
-              observation.activity,
-              stage.status,
-            );
             const reached = index <= current;
             const active = index === current;
+            const completedLabel =
+              stage.status === "draft"
+                ? "Submitted"
+                : stage.status === "submitted"
+                  ? "Acknowledged"
+                  : "Complete";
+            const label = reached && !active ? completedLabel : stage.label;
+            const timestamp =
+              stage.status === "draft"
+                ? observation.status === "draft"
+                  ? observation.reopenedAt ?? observation.createdAt
+                  : observation.submittedAt
+                : stage.status === "submitted"
+                  ? observation.status === "acknowledged"
+                    ? observation.acknowledgedAt
+                    : null
+                  : observation.acknowledgedAt;
+            const actor =
+              stage.status === "draft"
+                ? observation.manager
+                : stage.status === "submitted"
+                  ? observation.staff
+                  : null;
             return (
               <li key={stage.status} className="relative">
                 <div
@@ -366,15 +452,15 @@ function ObservationLifecycle({
                       {reached && !active ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
                     </div>
                     <div>
-                      <p className="font-medium">{stage.label}</p>
+                      <p className="font-medium">{label}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {timestamp
                           ? `${formatExactDate(timestamp)} · ${formatRelativeDate(timestamp)}`
                           : "Not reached"}
                       </p>
-                      {timestamp && (
+                      {timestamp && actor && (
                         <p className="mt-1 text-xs text-muted-foreground">
-                          By {personName(stageActivity?.updatedBy ?? null, "System")}
+                          By {personName(actor, "Unknown")}
                         </p>
                       )}
                     </div>
@@ -562,7 +648,7 @@ function ObservationActionDialog({
   const content = actionContent[action];
   const Icon = content.icon;
   const trimmedReason = reason.trim();
-  const invalidReason = action === "reopen" && trimmedReason.length < 10;
+  const invalidReason = trimmedReason.length < 10;
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -577,16 +663,36 @@ function ObservationActionDialog({
           <AlertDialogDescription>{content.description}</AlertDialogDescription>
         </AlertDialogHeader>
         {action === "acknowledge" && (
-          <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-sm">
-            <p>I confirm that I have reviewed this observation.</p>
-            <p className="mt-2 text-muted-foreground">
-              Acknowledgement confirms review, not agreement, and cannot be undone by staff.
-            </p>
-            {progress && (
+          <div className="space-y-3">
+            <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-sm">
+              <p>I confirm that I have reviewed this observation.</p>
               <p className="mt-2 text-muted-foreground">
-                Required responses: {progress.requiredAnswered}/{progress.requiredTotal} complete.
+                Acknowledgement confirms review, not agreement, and cannot be undone by staff.
               </p>
-            )}
+              {progress && (
+                <p className="mt-2 text-muted-foreground">
+                  Required responses: {progress.requiredAnswered}/{progress.requiredTotal} complete.
+                </p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="acknowledgement-response" className="text-sm font-medium">
+                Acknowledgement response
+              </label>
+              <Textarea
+                id="acknowledgement-response"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="Share your response to this observation..."
+                maxLength={2000}
+                rows={5}
+                required
+              />
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Required. Minimum 10 characters.</span>
+                <span>{trimmedReason.length}/2000</span>
+              </div>
+            </div>
           </div>
         )}
         {action === "reopen" && (
@@ -611,7 +717,7 @@ function ObservationActionDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            onClick={() => onConfirm(action === "reopen" ? trimmedReason : undefined)}
+            onClick={() => onConfirm(trimmedReason)}
             className={content.className}
             disabled={loading || invalidReason}
           >

@@ -54,6 +54,7 @@ test("admin and assigned manager can view and edit draft responses", () => {
     assert.equal(permissions.canViewResponses, true);
     assert.equal(permissions.canEdit, true);
     assert.equal(permissions.canSubmit, true);
+    assert.equal(permissions.canDelete, true);
   }
 });
 
@@ -96,6 +97,7 @@ test("detail permissions cover the role and lifecycle action matrix", () => {
   assert.equal(staffDraft.canViewRecord, true);
   assert.equal(staffDraft.canViewResponses, false);
   assert.equal(staffDraft.canAcknowledge, false);
+  assert.equal(staffDraft.canDelete, false);
 
   const staffSubmitted = getObservationPermissions(
     { id: "staff", roles: ["staff"] },
@@ -124,6 +126,7 @@ test("detail permissions cover the role and lifecycle action matrix", () => {
     records.acknowledged,
   );
   assert.equal(adminSubmitted.canReopen, true);
+  assert.equal(adminSubmitted.canDelete, false);
   assert.equal(adminCompleted.canReopen, true);
   assert.equal(adminCompleted.canAcknowledge, false);
 });
@@ -182,6 +185,7 @@ test("detail presentation selects the permitted primary action", () => {
     canAcknowledge: false,
     canReopen: false,
     canReassign: false,
+    canDelete: false,
   };
 
   assert.equal(getObservationPrimaryAction({ ...base, canEdit: true }), "edit");
@@ -211,6 +215,7 @@ test("detail privacy uses only server-derived response permission", () => {
       canAcknowledge: false,
       canReopen: false,
       canReassign: false,
+      canDelete: false,
     }),
     false,
   );
@@ -280,7 +285,9 @@ test("acknowledge and reopen clients use stable PATCH endpoints", async () => {
   };
 
   try {
-    await acknowledgeObservation("observation-1");
+    await acknowledgeObservation("observation-1", {
+      response: "I have reviewed this observation.",
+    });
     await reopenObservation("observation-1", {
       reason: "Needs score correction",
     });
@@ -292,7 +299,9 @@ test("acknowledge and reopen clients use stable PATCH endpoints", async () => {
     {
       url: "/api/observations/observation-1/acknowledge",
       method: "PATCH",
-      body: undefined,
+      body: JSON.stringify({
+        response: "I have reviewed this observation.",
+      }),
     },
     {
       url: "/api/observations/observation-1/reopen",

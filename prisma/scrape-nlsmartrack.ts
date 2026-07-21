@@ -23,6 +23,26 @@ type LegacyUser = {
   niy?: string;
 };
 
+type LegacyRubricTemplate = {
+  sourceId: string;
+  name: string;
+  description?: string;
+  observeeType: string;
+  targets: string[];
+  isActive: boolean;
+  aliases: string[];
+  sections: Array<{
+    name: string;
+    indicators: Array<{
+      name: string;
+      questionType: "CHOICE" | "TEXT";
+      scoreOptions?: string[];
+      isRequired: boolean;
+      placeholderText?: string;
+    }>;
+  }>;
+};
+
 type LegacyObservation = {
   id: string;
   sourceId?: string;
@@ -40,6 +60,8 @@ type LegacyObservation = {
   acknowledgedAt?: string;
   detailUrl?: string;
   answers: Array<{
+    sectionName?: string;
+    indicatorOccurrence?: number;
     indicatorName: string;
     score?: number;
     note?: string;
@@ -295,6 +317,19 @@ function normalizeObservations(rows: ParsedRow[]): LegacyObservation[] {
     });
 }
 
+function findValueAfterLabel(html: string, labels: string[]): string | undefined {
+  for (const label of labels) {
+    const escaped = escapeRegExp(label);
+    const blockMatch = new RegExp(
+      `<[^>]+>\\s*${escaped}\\s*:?\\s*<\\/[^>]+>\\s*<[^>]+>([\\s\\S]*?)<\\/[^>]+>`,
+      "i",
+    ).exec(html);
+    const blockValue = blockMatch?.[1] ? compactText(blockMatch[1]) : undefined;
+    if (blockValue) return blockValue;
+  }
+  return undefined;
+}
+
 function findLabeledValue(html: string, labels: string[]): string | undefined {
   const pageText = htmlToText(html).replace(/\r/g, "");
   const nextLabel = [
@@ -358,11 +393,7 @@ function parseScore(value: string | undefined): number | undefined {
   return match ? Math.round(Number(match[0])) : undefined;
 }
 
-function findToolsetName(html: string): string | undefined {
-  const pageText = htmlToText(html);
-  const match = /Change Password\s+(.*?)\s+Observee Details/i.exec(pageText);
-  return match?.[1]?.trim();
-}
+
 
 function cleanQuestionLabel(value: string): string {
   return compactText(value)
@@ -378,8 +409,182 @@ function cleanAnswerValue(value: string): string {
     .trim();
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractAttribute(html: string, attribute: string): string | undefined {
+  const match = new RegExp(
+    `${escapeRegExp(attribute)}=["']([^"']*)["']`,
+    "i",
+  ).exec(html);
+  return match?.[1] ? decodeHtml(match[1]).trim() : undefined;
+}
+
+function parseToolsetRows(html: string): Map<string, {
+  observeeType: string;
+  targets: string[];
+  isActive: boolean;
+}> {
+  const metadata = new Map<
+    string,
+    { observeeType: string; targets: string[]; isActive: boolean }
+  >();
+  const rowRegex = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  let rowMatch: RegExpExecArray | null;
+
+  while ((rowMatch = rowRegex.exec(html))) {
+    const rowHtml = rowMatch[1] ?? "";
+    const modalId = /data-target=["']#questions_(\d+)["']/i.exec(rowHtml)?.[1];
+    if (!modalId) continue;
+
+    const cells: string[] = [];
+    const cellRegex = /<td\b[^>]*>([\s\S]*?)<\/td>/gi;
+    let cellMatch: RegExpExecArray | null;
+    while ((cellMatch = cellRegex.exec(rowHtml))) {
+      cells.push(compactText(cellMatch[1] ?? ""));
+    }
+
+    metadata.set(modalId, {
+      observeeType: cells[2] || "Employee",
+      targets: (cells[3] ?? "")
+        .split(",")
+        .map((target) => target.trim())
+        .filter(Boolean),
+      isActive: /toggleStatus\(\s*\d+\s*,\s*1\s*\)/i.test(rowHtml),
+    });
+  }
+
+  return metadata;
+}
+
+function parseToolsetIndicators(
+  sectionHtml: string,
+): LegacyRubricTemplate["sections"][number]["indicators"] {
+  const indicators: LegacyRubricTemplate["sections"][number]["indicators"] = [];
+  const questionRegex = /<div\b[^>]*class=["'][^"']*\bmb-3\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi;
+  let questionMatch: RegExpExecArray | null;
+
+  while ((questionMatch = questionRegex.exec(sectionHtml))) {
+    const questionHtml = questionMatch[1] ?? "";
+    const labelMatch = /<label\b[^>]*class=["'][^"']*font-medium[^"']*["'][^>]*>([\s\S]*?)<\/label>/i.exec(
+      questionHtml,
+    );
+    if (!labelMatch) continue;
+
+    const labelHtml = labelMatch[1] ?? "";
+    const name = compactText(labelHtml.replace(/<span\b[\s\S]*?<\/span>/gi, ""));
+    if (!name) continue;
+
+    const options: string[] = [];
+    const optionRegex = /<input\b[^>]*type=["'](?:radio|checkbox)["'][^>]*>/gi;
+    let optionMatch: RegExpExecArray | null;
+    while ((optionMatch = optionRegex.exec(questionHtml))) {
+      const value = extractAttribute(optionMatch[0], "value");
+      if (value && !options.includes(value)) options.push(value);
+    }
+
+    const textInput = /<input\b[^>]*type=["'](?:text|number|date)["'][^>]*>/i.exec(
+      questionHtml,
+    )?.[0];
+    const placeholderText = textInput
+      ? extractAttribute(textInput, "placeholder")
+      : /<textarea\b[^>]*>/i.exec(questionHtml)?.[0]
+        ? extractAttribute(/<textarea\b[^>]*>/i.exec(questionHtml)?.[0] ?? "", "placeholder")
+        : undefined;
+
+    indicators.push({
+      name,
+      questionType: options.length > 0 ? "CHOICE" : "TEXT",
+      scoreOptions: options.length > 0 ? options : undefined,
+      isRequired: /text-red-500/i.test(labelHtml),
+      placeholderText,
+    });
+  }
+
+  return indicators;
+}
+
+function parseObservationToolsets(html: string): LegacyRubricTemplate[] {
+  const rowMetadata = parseToolsetRows(html);
+  const templates: LegacyRubricTemplate[] = [];
+  const modalRegex = /<div\b[^>]*class=["'][^"']*modal fade[^"']*["'][^>]*id=["']questions_(\d+)["'][^>]*>[\s\S]*?<div\b[^>]*class=["'][^"']*modal-header[^"']*["'][^>]*>[\s\S]*?<h5\b[^>]*>([\s\S]*?)<\/h5>\s*<p>([\s\S]*?)<\/p>[\s\S]*?<div\b[^>]*class=["'][^"']*modal-body[^"']*["'][^>]*>([\s\S]*?)<div\b[^>]*class=["'][^"']*modal-footer[^"']*["'][^>]*>/gi;
+  let modalMatch: RegExpExecArray | null;
+
+  while ((modalMatch = modalRegex.exec(html))) {
+    const sourceId = modalMatch[1] ?? "";
+    const name = compactText(modalMatch[2] ?? "");
+    const description = compactText(modalMatch[3] ?? "");
+    const bodyHtml = modalMatch[4] ?? "";
+    const metadata = rowMetadata.get(sourceId) ?? {
+      observeeType: "Employee",
+      targets: [],
+      isActive: true,
+    };
+    const sections: LegacyRubricTemplate["sections"] = [];
+    const sectionHeadingRegex = /<h2\b[^>]*>([\s\S]*?)<\/h2>/gi;
+    const headings: Array<{ name: string; start: number; end: number }> = [];
+    let headingMatch: RegExpExecArray | null;
+
+    while ((headingMatch = sectionHeadingRegex.exec(bodyHtml))) {
+      headings.push({
+        name: compactText(headingMatch[1] ?? ""),
+        start: headingMatch.index,
+        end: sectionHeadingRegex.lastIndex,
+      });
+    }
+
+    for (const [index, heading] of headings.entries()) {
+      const sectionEnd = headings[index + 1]?.start ?? bodyHtml.length;
+      const indicators = parseToolsetIndicators(
+        bodyHtml.slice(heading.end, sectionEnd),
+      );
+      if (heading.name && indicators.length > 0) {
+        sections.push({ name: heading.name, indicators });
+      }
+    }
+
+    if (!name || sections.length === 0) continue;
+    const aliases = [name, description ? `${name} ${description}` : name];
+    templates.push({
+      sourceId,
+      name,
+      description: description || undefined,
+      observeeType: metadata.observeeType,
+      targets: metadata.targets,
+      isActive: metadata.isActive,
+      aliases: [...new Set(aliases)],
+      sections,
+    });
+  }
+
+  return templates;
+}
+
+function canonicalRubricName(
+  value: string,
+  templates: LegacyRubricTemplate[],
+): string {
+  const normalized = compactText(value).toLowerCase();
+  const match = templates.find((template) =>
+    template.aliases.some((alias) => compactText(alias).toLowerCase() === normalized),
+  );
+  return match?.name ?? value;
+}
+
 function parseDetailAnswers(html: string): LegacyObservation["answers"] {
   const answers: LegacyObservation["answers"] = [];
+  const sectionHeadings: Array<{ index: number; name: string }> = [];
+  const headingRegex = /<h2\b[^>]*class=["'][^"']*section-title[^"']*["'][^>]*>([\s\S]*?)<\/h2>/gi;
+  let headingMatch: RegExpExecArray | null;
+  while ((headingMatch = headingRegex.exec(html))) {
+    sectionHeadings.push({
+      index: headingMatch.index,
+      name: compactText(headingMatch[1] ?? ""),
+    });
+  }
+
+  const occurrenceCounts = new Map<string, number>();
   const listItemRegex = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
   let itemMatch: RegExpExecArray | null;
 
@@ -403,7 +608,21 @@ function parseDetailAnswers(html: string): LegacyObservation["answers"] {
     const isTextAnswer = /(^|\b)(notes?|comments?|vii\.\s*comments?)\b/i.test(
       indicatorName,
     );
+    const sectionName = sectionHeadings
+      .filter((heading) => heading.index < itemMatch!.index)
+      .at(-1)?.name;
+    const occurrenceName = indicatorName
+      .replace(/^\s*\d+\.\s+/, "")
+      .replace(/\s*:\s*$/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    const occurrenceKey = `${sectionName ?? ""}\u0000${occurrenceName}`;
+    const indicatorOccurrence = occurrenceCounts.get(occurrenceKey) ?? 0;
+    occurrenceCounts.set(occurrenceKey, indicatorOccurrence + 1);
     answers.push({
+      sectionName,
+      indicatorOccurrence,
       indicatorName,
       score: isTextAnswer ? undefined : parseScore(answerValue),
       note: answerValue,
@@ -453,15 +672,7 @@ async function enrichObservationFromDetail(
 
     return {
       ...observation,
-      rubricName:
-        findToolsetName(html) ??
-        findLabeledValue(html, [
-          "Form",
-          "Form Name",
-          "Rubric",
-          "Observation Form",
-        ]) ??
-        observation.rubricName,
+      rubricName: observation.rubricName,
       observedName:
         findLabeledValue(html, [
           "Employee Name",
@@ -487,19 +698,27 @@ async function enrichObservationFromDetail(
         findLabeledValue(html, ["Feedback", "Comment", "Comments", "Notes"]) ??
         observation.feedback,
       createdAt:
+        findValueAfterLabel(html, [
+          "Observed At",
+          "Observation Date",
+          "Submitted At",
+        ]) ??
         findLabeledValue(html, [
           "Observed At",
           "Date",
           "Created At",
           "Observation Date",
           "Submitted At",
-        ]) ?? observation.createdAt,
+        ]) ??
+        observation.createdAt,
       submittedAt:
+        findValueAfterLabel(html, ["Observed At", "Submitted At"]) ??
         findLabeledValue(html, [
           "Observed At",
           "Submitted At",
           "Submitted Date",
-        ]) ?? observation.submittedAt,
+        ]) ??
+        observation.submittedAt,
       acknowledgedAt:
         findLabeledValue(html, [
           "Acknowledgment",
@@ -518,7 +737,12 @@ async function enrichObservationFromDetail(
 }
 
 async function main() {
-  console.log("Scraping NLSmartrack legacy data...");
+  const toolsetsOnly = process.argv.includes("--toolsets-only");
+  console.log(
+    toolsetsOnly
+      ? "Scraping NLSmartrack observation toolsets..."
+      : "Scraping NLSmartrack legacy data...",
+  );
   await login();
 
   const dashboard = await fetchPage(`${BASE_URL}/dashboard.php`);
@@ -538,47 +762,59 @@ async function main() {
     );
   }
 
-  const employeeRows = parseRows(
-    await fetchPage(`${BASE_URL}/all_employees.php`),
+  const allToolsets = parseObservationToolsets(
+    await fetchPage(`${BASE_URL}/view_observation_toolset.php`),
   );
-  const observationRows = parseTableRows(
-    await fetchPage(`${BASE_URL}/submissions_list.php`),
+  const rubricTemplates = allToolsets.filter(
+    (template) => template.observeeType.toLowerCase() === "employee",
   );
-
-  const users = normalizeUsers(employeeRows);
-  const summaryObservations = normalizeObservations(observationRows);
-  const observations: LegacyObservation[] = [];
-
-  for (const [index, observation] of summaryObservations.entries()) {
-    console.log(
-      `Scraping observation detail ${index + 1}/${summaryObservations.length}: ${observation.id}`,
-    );
-    observations.push(await enrichObservationFromDetail(observation));
+  if (rubricTemplates.length === 0) {
+    throw new Error("No employee observation toolsets were parsed.");
   }
-  const departments = [
-    ...new Set(users.map((user) => user.department).filter(Boolean)),
-  ].map((name) => ({ name }));
-  const rubricTemplates = [
-    ...new Set(observations.map((obs) => obs.rubricName).filter(Boolean)),
-  ].map((name) => ({
-    name,
-    description: "Migrated from NLSmartrack legacy observation forms.",
-    sections: [
-      {
-        name: "General",
-        indicators: [
-          {
-            name: "Overall Observation",
-            description: "Legacy NLSmartrack observation summary placeholder.",
-            questionType: "TEXT",
-          },
-        ],
-      },
-    ],
-  }));
+
+  let users: LegacyUser[] = [];
+  let departments: Array<{ name: string }> = [];
+  let observations: LegacyObservation[] = [];
+
+  if (toolsetsOnly && fs.existsSync(OUT_FILE)) {
+    const existing = JSON.parse(fs.readFileSync(OUT_FILE, "utf8")) as {
+      users?: LegacyUser[];
+      departments?: Array<{ name: string }>;
+      observations?: LegacyObservation[];
+    };
+    users = existing.users ?? [];
+    departments = existing.departments ?? [];
+    observations = (existing.observations ?? []).map((observation) => ({
+      ...observation,
+      rubricName: canonicalRubricName(observation.rubricName, rubricTemplates),
+    }));
+  } else {
+    const employeeRows = parseRows(
+      await fetchPage(`${BASE_URL}/all_employees.php`),
+    );
+    const observationRows = parseTableRows(
+      await fetchPage(`${BASE_URL}/submissions_list.php`),
+    );
+
+    users = normalizeUsers(employeeRows);
+    const summaryObservations = normalizeObservations(observationRows);
+    for (const [index, observation] of summaryObservations.entries()) {
+      console.log(
+        `Scraping observation detail ${index + 1}/${summaryObservations.length}: ${observation.id}`,
+      );
+      const enriched = await enrichObservationFromDetail(observation);
+      observations.push({
+        ...enriched,
+        rubricName: canonicalRubricName(enriched.rubricName, rubricTemplates),
+      });
+    }
+    departments = [
+      ...new Set(users.map((user) => user.department).filter(Boolean)),
+    ].map((name) => ({ name: name! }));
+  }
 
   const output = {
-    version: 1,
+    version: 2,
     source: "nlsmartrack",
     scrapedAt: new Date().toISOString(),
     users,
@@ -589,7 +825,7 @@ async function main() {
 
   fs.writeFileSync(OUT_FILE, JSON.stringify(output, null, 2));
   console.log(
-    `Saved ${users.length} users, ${rubricTemplates.length} templates, and ${observations.length} observations to ${OUT_FILE}`,
+    `Saved ${users.length} users, ${rubricTemplates.length} employee templates (${allToolsets.length} total toolsets), and ${observations.length} observations to ${OUT_FILE}`,
   );
 }
 

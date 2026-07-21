@@ -36,6 +36,7 @@ export interface ObservationPermissions {
   canAcknowledge: boolean;
   canReopen: boolean;
   canReassign: boolean;
+  canDelete: boolean;
 }
 
 export interface ObservationAnswerValue {
@@ -205,6 +206,7 @@ export interface ObservationDetail {
   reopenedAt: string | null;
   submittedAt: string | null;
   acknowledgedAt: string | null;
+  acknowledgementResponse: string | null;
   staff: ObservationDetailPerson | null;
   manager: ObservationDetailPerson | null;
   rubric: {
@@ -270,6 +272,10 @@ export interface CreateObservationInput {
   description?: string;
   observationDate?: string;
   dueAt: string;
+}
+
+export interface ObservationAcknowledgeInput {
+  response: string;
 }
 
 export interface UpdateObservationInput {
