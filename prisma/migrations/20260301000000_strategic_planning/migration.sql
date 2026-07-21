@@ -1,3 +1,5 @@
+-- Core IDs are TEXT in the initial schema and Prisma model. Keep this historical
+-- migration compatible with clean installs by using TEXT for all related IDs.
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DO $$ BEGIN
@@ -24,13 +26,13 @@ UPDATE "kpi_domains"
 SET "legacy_code" = COALESCE("legacy_code", substring("name" from '^(D[0-9]+)'));
 
 UPDATE "kpi_standards" s
-SET "template_id" = d."template_id"::uuid,
+SET "template_id" = d."template_id",
     "legacy_code" = COALESCE(s."legacy_code", substring(s."name" from '^(Standard [0-9]+|S[0-9]+)'))
 FROM "kpi_domains" d
 WHERE s."domain_id" = d."id";
 
 UPDATE "kpis" k
-SET "template_id" = s."template_id"::uuid,
+SET "template_id" = s."template_id",
     "legacy_code" = COALESCE(k."legacy_code", substring(k."name" from '^(KPI [0-9]+(\.[0-9]+)?|K[0-9]+)'))
 FROM "kpi_standards" s
 WHERE k."standard_id" = s."id";
@@ -114,8 +116,8 @@ DROP TRIGGER IF EXISTS trg_fill_kpi_code ON kpis;
 CREATE TRIGGER trg_fill_kpi_code BEFORE INSERT ON kpis FOR EACH ROW EXECUTE FUNCTION fill_kpi_code();
 
 CREATE TABLE IF NOT EXISTS "strategic_plans" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "department_id" UUID NOT NULL UNIQUE REFERENCES "departments"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "department_id" TEXT NOT NULL UNIQUE REFERENCES "departments"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "name" TEXT NOT NULL,
   "description" TEXT,
   "vision" TEXT,
@@ -123,15 +125,15 @@ CREATE TABLE IF NOT EXISTS "strategic_plans" (
   "start_year" INTEGER NOT NULL,
   "end_year" INTEGER NOT NULL,
   "status" "StrategicPlanStatus" NOT NULL DEFAULT 'draft',
-  "owner_user_id" UUID REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE,
+  "owner_user_id" TEXT REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE,
   "published_at" TIMESTAMP(3),
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS "strategic_periods" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "plan_id" UUID NOT NULL REFERENCES "strategic_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "plan_id" TEXT NOT NULL REFERENCES "strategic_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "label" TEXT NOT NULL,
   "year" INTEGER NOT NULL,
   "sort_order" INTEGER NOT NULL,
@@ -140,8 +142,8 @@ CREATE TABLE IF NOT EXISTS "strategic_periods" (
 );
 
 CREATE TABLE IF NOT EXISTS "strategic_goals" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "plan_id" UUID NOT NULL REFERENCES "strategic_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "plan_id" TEXT NOT NULL REFERENCES "strategic_plans"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "number" INTEGER NOT NULL,
   "title" TEXT NOT NULL,
   "description" TEXT,
@@ -151,8 +153,8 @@ CREATE TABLE IF NOT EXISTS "strategic_goals" (
 );
 
 CREATE TABLE IF NOT EXISTS "strategic_objectives" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "goal_id" UUID NOT NULL REFERENCES "strategic_goals"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "goal_id" TEXT NOT NULL REFERENCES "strategic_goals"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "number" INTEGER NOT NULL,
   "title" TEXT NOT NULL,
   "sort_order" INTEGER NOT NULL,
@@ -161,8 +163,8 @@ CREATE TABLE IF NOT EXISTS "strategic_objectives" (
 );
 
 CREATE TABLE IF NOT EXISTS "strategic_programs" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "objective_id" UUID NOT NULL REFERENCES "strategic_objectives"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "objective_id" TEXT NOT NULL REFERENCES "strategic_objectives"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "code" TEXT NOT NULL,
   "title" TEXT NOT NULL,
   "description" TEXT,
@@ -175,8 +177,8 @@ CREATE TABLE IF NOT EXISTS "strategic_programs" (
 );
 
 CREATE TABLE IF NOT EXISTS "program_checklist_items" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "program_id" UUID NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "program_id" TEXT NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "text" TEXT NOT NULL,
   "done" BOOLEAN NOT NULL DEFAULT false,
   "sort_order" INTEGER NOT NULL,
@@ -184,17 +186,17 @@ CREATE TABLE IF NOT EXISTS "program_checklist_items" (
 );
 
 CREATE TABLE IF NOT EXISTS "program_kpi_links" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "program_id" UUID NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  "kpi_id" UUID NOT NULL REFERENCES "kpis"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "program_id" TEXT NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "kpi_id" TEXT NOT NULL REFERENCES "kpis"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "coverage_label" TEXT,
   CONSTRAINT "program_kpi_links_program_id_kpi_id_key" UNIQUE ("program_id", "kpi_id")
 );
 
 CREATE TABLE IF NOT EXISTS "program_period_targets" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "program_id" UUID NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  "period_id" UUID NOT NULL REFERENCES "strategic_periods"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "program_id" TEXT NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "period_id" TEXT NOT NULL REFERENCES "strategic_periods"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "target_text" TEXT NOT NULL DEFAULT '',
   "actual_text" TEXT,
   "status" "ProgramStatus" NOT NULL DEFAULT 'not_started',
@@ -204,25 +206,25 @@ CREATE TABLE IF NOT EXISTS "program_period_targets" (
 );
 
 CREATE TABLE IF NOT EXISTS "program_collaborators" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "program_id" UUID NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  "department_id" UUID NOT NULL REFERENCES "departments"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "program_id" TEXT NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "department_id" TEXT NOT NULL REFERENCES "departments"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "program_collaborators_program_id_department_id_key" UNIQUE ("program_id", "department_id")
 );
 
 CREATE TABLE IF NOT EXISTS "program_budget_lines" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "program_id" UUID NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  "period_id" UUID NOT NULL REFERENCES "strategic_periods"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "program_id" TEXT NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "period_id" TEXT NOT NULL REFERENCES "strategic_periods"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   "label" TEXT NOT NULL,
   "description" TEXT,
   "amount_idr" DECIMAL(15, 2) NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS "program_progress_updates" (
-  "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  "program_id" UUID NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
-  "author_id" UUID NOT NULL REFERENCES "users"("id") ON UPDATE CASCADE,
+  "id" TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  "program_id" TEXT NOT NULL REFERENCES "strategic_programs"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "author_id" TEXT NOT NULL REFERENCES "users"("id") ON UPDATE CASCADE,
   "note" TEXT NOT NULL,
   "status" "ProgramStatus" NOT NULL,
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP

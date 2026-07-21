@@ -1,40 +1,16 @@
-#!/bin/bash
+#!/bin/sh
 
-# =====================================================
-# Quick Deploy Script (Fast deployment)
-# =====================================================
-# Use this for quick updates without full rebuild
-# Usage: ./quick-deploy.sh
+# Fast image refresh for staging. This does not mutate the database from the
+# host checkout: the recreated container applies and verifies Prisma migrations
+# before Next.js starts.
 
-set -e
+set -eu
 
-SERVER_HOST="root@172.16.0.189"
-SERVER_DIR="/root/proofpoint-dashboard"
-DEPLOY_BRANCH="${DEPLOY_BRANCH:-Staging}"
+SERVER_HOST="${SERVER_HOST:-root@172.16.0.189}"
+SERVER_DIR="${SERVER_DIR:-/root/proofpoint-dashboard}"
+PROOFPOINT_IMAGE_TAG="${PROOFPOINT_IMAGE_TAG:-staging}"
 
-echo "Quick Deploy - Pulling and Restarting..."
-echo ""
+ssh "$SERVER_HOST" \
+  "cd '$SERVER_DIR' && PROOFPOINT_IMAGE_TAG='$PROOFPOINT_IMAGE_TAG' PRISMA_AUTO_SEED=false docker compose pull app && PROOFPOINT_IMAGE_TAG='$PROOFPOINT_IMAGE_TAG' PRISMA_AUTO_SEED=false docker compose up -d --force-recreate app"
 
-# Pull latest code
-sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-    "cd $SERVER_DIR && git fetch origin $DEPLOY_BRANCH && git checkout $DEPLOY_BRANCH && git pull origin $DEPLOY_BRANCH"
-
-# Generate Prisma Client (if schema changed)
-sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-    "cd $SERVER_DIR && npm run db:generate"
-
-# Apply migrations
-sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-    "cd $SERVER_DIR && npm run db:migrate:deploy"
-
-# Seed migrated data and baseline configuration
-sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-    "cd $SERVER_DIR && npm run db:seed"
-
-# Restart without rebuild
-sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-    "cd $SERVER_DIR && docker-compose restart app"
-
-echo ""
-echo "Quick deploy completed! ✓"
-echo "Application restarting at: http://172.16.0.189:3060"
+ssh "$SERVER_HOST" "docker logs --tail 100 proofpoint-app"

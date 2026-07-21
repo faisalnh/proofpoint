@@ -349,8 +349,9 @@ export async function DELETE(
     const observation = await queryOne<{
       managerId: string | null;
       status: ObservationStatusInput;
+      acknowledgedAt: Date | string | null;
     }>(
-      `SELECT "managerId", status
+      `SELECT "managerId", status, acknowledged_at AS "acknowledgedAt"
        FROM observations
        WHERE id = $1`,
       [id],
@@ -359,15 +360,18 @@ export async function DELETE(
     if (!observation) {
       return NextResponse.json({ error: "Observation not found." }, { status: 404 });
     }
-    if (normalizeObservationStatus(observation.status) !== "draft") {
+    if (
+      normalizeObservationStatus(observation.status, observation.acknowledgedAt) ===
+      "acknowledged"
+    ) {
       return NextResponse.json(
-        { error: "Only draft observations can be deleted." },
+        { error: "Completed observations cannot be deleted." },
         { status: 409 },
       );
     }
     if (!isAdmin && observation.managerId !== session.user.id) {
       return NextResponse.json(
-        { error: "Only an administrator or the assigned manager can delete this draft." },
+        { error: "Only an administrator or the assigned manager can delete this observation." },
         { status: 403 },
       );
     }
@@ -375,14 +379,15 @@ export async function DELETE(
     const deleted = await queryOne<{ id: string }>(
       `DELETE FROM observations
        WHERE id = $1
-         AND status = 'draft'
+         AND status IN ('draft', 'pending', 'submitted', 'reviewed')
+         AND NOT (status = 'reviewed' AND acknowledged_at IS NOT NULL)
          AND ($2::boolean OR "managerId" = $3)
        RETURNING id`,
       [id, isAdmin, session.user.id],
     );
     if (!deleted) {
       return NextResponse.json(
-        { error: "The draft changed before it could be deleted. Refresh and try again." },
+        { error: "The observation was completed or changed before it could be deleted. Refresh and try again." },
         { status: 409 },
       );
     }

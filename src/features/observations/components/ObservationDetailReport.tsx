@@ -157,7 +157,7 @@ export function ObservationDetailReport({
         queryClient.invalidateQueries({ queryKey: observationKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: observationKeys.summary() }),
       ]);
-      toast.success("Draft observation deleted.");
+      toast.success("Observation deleted.");
       router.push("/observations/all");
     },
     onError: (error) => toast.error(error.message),
@@ -183,14 +183,14 @@ export function ObservationDetailReport({
               <AlertDialogTrigger asChild>
                 <Button variant="destructive" className="gap-2">
                   <Trash2 className="h-4 w-4" />
-                  Delete draft
+                  Delete observation
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Delete this draft observation?</AlertDialogTitle>
+                  <AlertDialogTitle>Delete this observation?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This permanently deletes the draft and all saved responses. This action cannot be undone.
+                    This permanently deletes the draft or pending observation and all saved responses. Completed observations cannot be deleted.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -204,7 +204,7 @@ export function ObservationDetailReport({
                     }}
                   >
                     {remove.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    Delete draft
+                    Delete observation
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>

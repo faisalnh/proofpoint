@@ -11,6 +11,9 @@ Production requires the normal application settings:
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` when Google sign-in is enabled
 - MinIO variables when evidence storage is used
 - Email variables when notification delivery is enabled
+- `PROOFPOINT_IMAGE_TAG=staging` in the staging Compose environment (`latest` is the production default)
+- `PRISMA_AUTO_SEED=false`; normal startup must migrate but must not re-import data
+- `PRISMA_AUTO_REPAIR_KNOWN_MIGRATIONS=false`; emergency repair is opt-in and requires backup/log review
 
 `TEST_DATABASE_URL` is required only for destructive integration/performance checks. It must point to a separate disposable database and must never equal `DATABASE_URL`.
 
@@ -32,19 +35,25 @@ There is no Observation V2 feature flag. The legacy page and `POST /api/observat
    npm run test:observations:integration
    npm run test:observations:performance
    ```
-8. Run `npm run lint` and `npm run build`.
-9. Apply the production migrations to a staging copy first with `npm run db:migrate:deploy`.
+8. Set `MIGRATION_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `npm run db:migrate:check`. This force-resets only that database, applies every committed migration, verifies migration status, and confirms a second deploy is idempotent.
+9. Run `npm run lint` and `npm run build`.
+10. Apply and verify the migrations on staging:
+   ```bash
+   npm run db:migrate:deploy
+   npm run db:migrate:verify
+   ```
+11. Confirm the application startup log contains `Prisma migrations complete and database schema is up to date` before the Next.js server starts.
+12. Keep `PRISMA_AUTO_SEED=false`. If the one-time NLSmartrack import is still required, follow `docs/nlsmartrack-migration.md` explicitly instead of enabling startup seeding.
 
 The disposable test commands force-reset `TEST_DATABASE_URL` from the current Prisma schema. Never point them at a shared, staging, or production database.
 
 ## Deployment order
 
 1. Put the application in the normal low-traffic deployment window.
-2. Run `npm run db:migrate:deploy` with the production `DATABASE_URL`.
-3. Deploy the application image containing the canonical Observation routes.
-4. Confirm the application health check is passing.
-5. Run the smoke tests below before enabling email delivery if it was temporarily disabled.
-6. Monitor errors, latency, and notification failures for at least one complete workflow.
+2. Deploy the application image containing the canonical Observation routes. Its startup command runs `prisma migrate deploy` and `prisma migrate status` before starting Next.js; migration failure must keep the container unhealthy/stopped.
+3. Confirm the startup log reports no pending migrations and the application health check passes.
+4. Run the smoke tests below before enabling email delivery if it was temporarily disabled.
+5. Monitor errors, latency, and notification failures for at least one complete workflow.
 
 ## Monitoring signals
 

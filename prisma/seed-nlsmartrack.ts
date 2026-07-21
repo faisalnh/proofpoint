@@ -1,3 +1,10 @@
+/**
+ * TEMPORARY LEGACY MIGRATION TOOLING — delete after 2027-01-21.
+ *
+ * Imports the retained NLSmartrack snapshot into ProofPoint. Keep this only for
+ * migration audit/recovery during the stabilization window; it is not a normal
+ * deployment seed. See docs/nlsmartrack-migration.md before running it.
+ */
 import fs from "fs";
 import path from "path";
 import bcrypt from "bcrypt";

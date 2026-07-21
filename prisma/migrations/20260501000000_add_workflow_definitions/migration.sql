@@ -1,5 +1,6 @@
 -- Migration: 20260501000000_add_workflow_definitions
 -- Adds workflow definitions and role workflow assignments for appraisal and observation workflows.
+-- department_roles.id and rubric_templates.id are TEXT in the canonical schema.
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
@@ -58,9 +59,9 @@ CREATE INDEX IF NOT EXISTS "workflow_steps_workflow_id_idx"
 
 CREATE TABLE IF NOT EXISTS "role_workflow_assignments" (
   "id" TEXT NOT NULL DEFAULT gen_random_uuid(),
-  "department_role_id" UUID NOT NULL,
+  "department_role_id" TEXT NOT NULL,
   "workflow_id" TEXT NOT NULL,
-  "rubric_id" UUID,
+  "rubric_id" TEXT,
   "is_active" BOOLEAN NOT NULL DEFAULT true,
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

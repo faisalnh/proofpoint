@@ -36,6 +36,6 @@ export function getObservationPermissions(
     canReopen:
       isAdmin && (status === "submitted" || status === "acknowledged"),
     canReassign: isAdmin,
-    canDelete: status === "draft" && (isAdmin || isAssignedManager),
+    canDelete: status !== "acknowledged" && (isAdmin || isAssignedManager),
   };
 }

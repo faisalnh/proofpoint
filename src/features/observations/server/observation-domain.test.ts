@@ -126,8 +126,9 @@ test("detail permissions cover the role and lifecycle action matrix", () => {
     records.acknowledged,
   );
   assert.equal(adminSubmitted.canReopen, true);
-  assert.equal(adminSubmitted.canDelete, false);
+  assert.equal(adminSubmitted.canDelete, true);
   assert.equal(adminCompleted.canReopen, true);
+  assert.equal(adminCompleted.canDelete, false);
   assert.equal(adminCompleted.canAcknowledge, false);
 });
 

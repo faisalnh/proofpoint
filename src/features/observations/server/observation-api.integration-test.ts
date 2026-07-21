@@ -667,14 +667,20 @@ async function responseBody<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-test("draft deletion is limited to administrators and the assigned manager", async () => {
+test("draft and pending observations can be deleted, but completed observations are retained", async () => {
   let fixture: WorkflowFixture | null = null;
   try {
     fixture = await insertWorkflowFixture();
     const managerDraftId = randomUUID();
     const adminDraftId = randomUUID();
     const submittedId = randomUUID();
-    fixture.observationIds.push(managerDraftId, adminDraftId, submittedId);
+    const acknowledgedId = randomUUID();
+    fixture.observationIds.push(
+      managerDraftId,
+      adminDraftId,
+      submittedId,
+      acknowledgedId,
+    );
 
     await query(
       `INSERT INTO observations
@@ -682,7 +688,8 @@ test("draft deletion is limited to administrators and the assigned manager", asy
        VALUES
          ($1, $2, $3, $4, 'draft', NOW(), NOW()),
          ($5, $2, $3, $4, 'draft', NOW(), NOW()),
-         ($6, $2, $3, $4, 'submitted', NOW(), NOW())`,
+         ($6, $2, $3, $4, 'submitted', NOW(), NOW()),
+         ($7, $2, $3, $4, 'acknowledged', NOW(), NOW())`,
       [
         managerDraftId,
         fixture.staffA.id,
@@ -690,6 +697,7 @@ test("draft deletion is limited to administrators and the assigned manager", asy
         fixture.rubricAId,
         adminDraftId,
         submittedId,
+        acknowledgedId,
       ],
     );
 
@@ -715,7 +723,17 @@ test("draft deletion is limited to administrators and the assigned manager", asy
       jsonRequest(`http://localhost/api/observations/${submittedId}`, "DELETE"),
       { params: Promise.resolve({ id: submittedId }) },
     );
-    assert.equal(submittedResponse.status, 409);
+    assert.equal(submittedResponse.status, 200);
+    assert.equal(
+      await queryOne(`SELECT id FROM observations WHERE id = $1`, [submittedId]),
+      null,
+    );
+
+    const completedResponse = await deleteObservationRoute(
+      jsonRequest(`http://localhost/api/observations/${acknowledgedId}`, "DELETE"),
+      { params: Promise.resolve({ id: acknowledgedId }) },
+    );
+    assert.equal(completedResponse.status, 409);
 
     setObservationTestActor(fixture.admin);
     const adminDeleteResponse = await deleteObservationRoute(

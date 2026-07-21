@@ -1,3 +1,10 @@
+/**
+ * TEMPORARY LEGACY MIGRATION TOOLING — delete after 2027-01-21.
+ *
+ * This scraper is retained only for NLSmartrack migration audit/recovery during
+ * the six-month stabilization window. ProofPoint must not depend on it as an
+ * ongoing integration. See docs/nlsmartrack-migration.md before running it.
+ */
 import fs from "fs";
 import path from "path";
 import "dotenv/config";
