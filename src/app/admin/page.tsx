@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { Header } from '@/components/layout/Header';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -141,14 +141,20 @@ function AdminContent() {
         return colors[Math.abs(hash) % colors.length];
     };
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         setLoading(true);
         const [usersRes, deptsRes] = await Promise.all([
             api.getAdminUsers(),
             api.getDepartments(),
         ]);
 
-        if (!usersRes.error && usersRes.data) {
+        if (usersRes.error) {
+            toast({
+                title: "Unable to load users",
+                description: usersRes.error.message,
+                variant: "destructive",
+            });
+        } else if (usersRes.data) {
             setUsers((usersRes.data as User[]).map(user => ({
                 ...user,
                 roles: user.roles || ['staff'],
@@ -156,16 +162,22 @@ function AdminContent() {
             })));
         }
 
-        if (!deptsRes.error && deptsRes.data) {
+        if (deptsRes.error) {
+            toast({
+                title: "Unable to load departments",
+                description: deptsRes.error.message,
+                variant: "destructive",
+            });
+        } else if (deptsRes.data) {
             setDepartments(deptsRes.data as Department[]);
         }
 
         setLoading(false);
-    };
+    }, [toast]);
 
     useEffect(() => {
-        fetchData();
-    }, []);
+        void fetchData();
+    }, [fetchData]);
 
     const filteredUsers = users.filter(u =>
         u.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
