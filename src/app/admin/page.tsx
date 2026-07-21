@@ -64,6 +64,7 @@ import { UserManagementModal } from '@/components/admin/UserManagementModal';
 import { DepartmentModal } from '@/components/admin/DepartmentModal';
 import { WorkflowEditor } from '@/components/admin/WorkflowEditor';
 import { AdminAssessmentReview } from '@/components/admin/AdminAssessmentReview';
+import { ObservationSystemSettings } from '@/components/admin/ObservationSystemSettings';
 
 interface User {
     id: string;
@@ -472,6 +473,10 @@ function AdminContent() {
                         <FileText className="h-4 w-4" />
                         Reviews
                     </TabsTrigger>
+                    <TabsTrigger value="settings" className="flex items-center gap-2">
+                        <Settings2 className="h-4 w-4" />
+                        Settings
+                    </TabsTrigger>
                 </TabsList>
 
                 {/* Users Tab */}
@@ -736,6 +741,10 @@ function AdminContent() {
 
                 <TabsContent value="reviews">
                     <AdminAssessmentReview />
+                </TabsContent>
+
+                <TabsContent value="settings">
+                    <ObservationSystemSettings />
                 </TabsContent>
 
             </Tabs>

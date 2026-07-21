@@ -278,6 +278,26 @@ class ApiClient {
 
   // ========== Admin API ==========
 
+  // Admin - Observation settings
+  async getObservationSettings(): Promise<
+    ApiResponse<{ enabled: boolean; days: number }>
+  > {
+    return this.request("/admin/settings/observations");
+  }
+
+  async updateObservationSettings(data: {
+    enabled: boolean;
+    days: number;
+    applyNow?: boolean;
+  }): Promise<
+    ApiResponse<{ enabled: boolean; days: number; processed: number }>
+  > {
+    return this.request("/admin/settings/observations", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  }
+
   // Admin - Users
   async getAdminUsers(userId?: string): Promise<ApiResponse<unknown[]>> {
     const query = userId ? `?userId=${userId}` : "";

@@ -516,6 +516,18 @@ model ObservationUpdate {
   @@map("observation_updates")
 }
 
+model SystemSetting {
+  key         String   @id @db.Text
+  value       Json
+  description String?  @db.Text
+  updatedById String?  @map("updated_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([updatedById])
+  @@map("system_settings")
+}
+
 model Notification {
   id           Int                @id @default(autoincrement())
   assessmentId String?            @map("assessment_id")

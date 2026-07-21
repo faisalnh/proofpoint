@@ -27,6 +27,7 @@ services:
       NEXTAUTH_URL: ${NEXTAUTH_URL:-https://proof.mws.web.id}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?NEXTAUTH_SECRET is required}
       AUTH_TRUST_HOST: "true"
+      AUTOMATION_SECRET: ${AUTOMATION_SECRET:-}
       # Google Auth
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}

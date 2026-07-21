@@ -29,5 +29,8 @@ else
   echo "⏭️ Database seed skipped (default). Set PRISMA_AUTO_SEED=true only for an intentional data import/bootstrap run."
 fi
 
+echo "⏱️ Starting observation auto-acknowledgement worker..."
+node /app/scripts/observation-auto-acknowledgement-worker.mjs &
+
 echo "🌐 Starting Next.js server on port ${PORT:-3000}..."
 exec node server.js
