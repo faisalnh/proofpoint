@@ -289,7 +289,7 @@ export async function DELETE(request: Request) {
 
     // Cek apakah rubric sedang dipakai oleh observations
     const usageCheck = await queryOne<{ count: string }>(
-      `SELECT COUNT(*) as count FROM observations WHERE "rubricId" = $1`,
+      `SELECT COUNT(*) as count FROM observations WHERE template_id = $1`,
       [id],
     );
 

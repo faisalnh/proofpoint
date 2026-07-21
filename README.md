@@ -76,7 +76,14 @@ ProofPoint Dashboard is a premium performance assessment platform designed for M
    npm run db:generate
    ```
 
-6. **Run Development Server**
+6. **Optional: configure Observation integration tests**
+   Set `TEST_DATABASE_URL` to a separate disposable PostgreSQL database. The Observation integration and performance commands force-reset that database and refuse to run when it matches `DATABASE_URL`.
+   ```bash
+   npm run test:observations:integration
+   npm run test:observations:performance
+   ```
+
+7. **Run Development Server**
    ```bash
    npm run dev
    ```
@@ -104,13 +111,15 @@ Komodo Server
   └─ Restart Services
 ```
 
-Deployment details are currently documented in this README and the deployment scripts in the repository.
+Deployment and database migration details are documented in the rollout runbook. The application image automatically applies and verifies Prisma migrations before Next.js starts; data seeding remains opt-in.
 
-### Manual Deployment
+### Manual staging deployment
 
 ```bash
-./deploy.sh
+PROOFPOINT_IMAGE_TAG=staging ./deploy.sh
 ```
+
+SSH authentication must be configured outside the repository. Do not store server passwords in deployment scripts.
 
 ---
 
@@ -129,6 +138,11 @@ The system enforces a strict hierarchy for role availability:
 ## 📚 Documentation
 
 - [README.md](./README.md) - Project overview, setup, and deployment notes
+- [Observation Workspace Revamp](./docs/specs/observation-revamp.md) - Detailed implementation plan for the role-aware Observation experience
+- [Observation Rollout Runbook](./docs/observations-rollout.md) - Production migration, monitoring, smoke-test, and rollback procedure
+- [Observation QA Checklist](./docs/observations-qa.md) - Integration, accessibility, responsive, workflow, and realistic-volume checks
+- [NLSmartrack Legacy Migration](./docs/nlsmartrack-migration.md) - Temporary scrape/import procedure, validation, and 2027-01-21 removal checklist
+- [Strategic Planning Module](./docs/specs/strategic-planning.md) - Strategic planning module specification
 
 ---
 

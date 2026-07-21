@@ -14,7 +14,8 @@ export async function POST(request: Request) {
 
         const body = await request.json();
         const { section_id, name, description, sort_order, evidence_guidance,
-                score_options, question_type, score_min, score_max, score_step, placeholder_text } = body;
+                score_options, question_type, score_min, score_max, score_step,
+                placeholder_text, is_required } = body;
 
         if (!section_id || !name) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -26,15 +27,16 @@ export async function POST(request: Request) {
         const newIndicator = await queryOne(
             `INSERT INTO rubric_indicators
              (id, section_id, name, description, sort_order, evidence_guidance,
-              score_options, question_type, score_min, score_max, score_step, placeholder_text)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+              score_options, question_type, score_min, score_max, score_step,
+              placeholder_text, is_required)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
              RETURNING *`,
             [id, section_id, name, description ?? null, sort_order || 0,
              evidence_guidance ?? null,
              score_options ? JSON.stringify(score_options) : null,
              finalQuestionType,
              score_min ?? null, score_max ?? null, score_step ?? null,
-             placeholder_text ?? null]
+             placeholder_text ?? null, is_required ?? true]
         );
 
         return NextResponse.json({ data: newIndicator }, { status: 201 });
@@ -53,7 +55,8 @@ export async function PATCH(request: Request) {
 
         const body = await request.json();
         const { id, name, description, sort_order, evidence_guidance,
-                score_options, question_type, score_min, score_max, score_step, placeholder_text } = body;
+                score_options, question_type, score_min, score_max, score_step,
+                placeholder_text, is_required } = body;
 
         if (!id) {
             return NextResponse.json({ error: "Indicator ID is required" }, { status: 400 });
@@ -69,18 +72,19 @@ export async function PATCH(request: Request) {
                  sort_order         = COALESCE($3, sort_order),
                  evidence_guidance  = COALESCE($4, evidence_guidance),
                  score_options      = COALESCE($5, score_options),
-                 question_type      = COALESCE($6::\"IndicatorQuestionType\", question_type),
+                 question_type      = COALESCE($6::"IndicatorQuestionType", question_type),
                  score_min          = COALESCE($7, score_min),
                  score_max          = COALESCE($8, score_max),
                  score_step         = COALESCE($9, score_step),
-                 placeholder_text   = COALESCE($10, placeholder_text)
-             WHERE id = $11
+                 placeholder_text   = COALESCE($10, placeholder_text),
+                 is_required        = COALESCE($11, is_required)
+             WHERE id = $12
              RETURNING *`,
             [name, description, sort_order, evidence_guidance,
              score_options ? JSON.stringify(score_options) : null,
              finalQuestionType ?? null,
              score_min ?? null, score_max ?? null, score_step ?? null,
-             placeholder_text ?? null, id]
+             placeholder_text ?? null, is_required ?? null, id]
         );
 
         if (!updatedIndicator) {

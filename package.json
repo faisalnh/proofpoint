@@ -8,14 +8,21 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
+    "test:observations": "tsx --test src/features/observations/server/observation-domain.test.ts",
+    "test:observations:integration": "node --env-file-if-exists=.env scripts/run-observation-integration-tests.mjs",
+    "test:observations:performance": "node --env-file-if-exists=.env scripts/run-observation-performance-check.mjs",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:verify": "prisma migrate status",
+    "db:migrate:check": "node --env-file-if-exists=.env scripts/check-migrations.mjs",
     "db:migrate:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
-    "db:seed:milestone1": "tsx prisma/seed-milestone1.ts"
+    "db:seed:milestone1": "tsx prisma/seed-milestone1.ts",
+    "db:seed:nlsmartrack": "tsx prisma/seed-nlsmartrack.ts",
+    "scrape:nlsmartrack": "tsx prisma/scrape-nlsmartrack.ts"
   },
   "dependencies": {
     "@auth/pg-adapter": "^1.11.1",

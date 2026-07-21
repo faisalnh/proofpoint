@@ -1,134 +1,31 @@
-#!/bin/bash
+#!/bin/sh
 
-# =====================================================
-# ProofPoint Dashboard - Deployment Script
-# =====================================================
-# This script automates the deployment process on the server
-# Usage: ./deploy.sh [environment]
-# Example: ./deploy.sh production
+# Image-based manual deployment helper.
+# The application container runs Prisma migrate deploy + migrate status before
+# Next.js starts, so every deployment uses the same migration gate as CI/Komodo.
 
-set -e  # Exit on error
+set -eu
 
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+SERVER_HOST="${SERVER_HOST:-root@172.16.0.189}"
+SERVER_DIR="${SERVER_DIR:-/root/proofpoint-dashboard}"
+PROOFPOINT_IMAGE_TAG="${PROOFPOINT_IMAGE_TAG:-staging}"
+BACKUP_FILE="/tmp/proofpoint_backup_$(date +%Y%m%d_%H%M%S).sql"
 
-# Configuration
-SERVER_HOST="root@172.16.0.189"
-SERVER_DIR="/root/proofpoint-dashboard"
-APP_CONTAINER="proofpoint-app"
-DB_CONTAINER="proofpoint-db"
+if ! command -v ssh >/dev/null 2>&1; then
+  echo "ssh is required." >&2
+  exit 1
+fi
 
-# Functions
-log_info() {
-    echo -e "${GREEN}[INFO]${NC} $1"
-}
+echo "Creating database backup on ${SERVER_HOST}: ${BACKUP_FILE}"
+ssh "$SERVER_HOST" \
+  "docker exec proofpoint-db pg_dump -U proofpoint proofpoint > '$BACKUP_FILE'"
 
-log_warn() {
-    echo -e "${YELLOW}[WARN]${NC} $1"
-}
+echo "Pulling image tag ${PROOFPOINT_IMAGE_TAG} and recreating the app container..."
+ssh "$SERVER_HOST" \
+  "cd '$SERVER_DIR' && PROOFPOINT_IMAGE_TAG='$PROOFPOINT_IMAGE_TAG' PRISMA_AUTO_SEED=false docker compose pull app && PROOFPOINT_IMAGE_TAG='$PROOFPOINT_IMAGE_TAG' PRISMA_AUTO_SEED=false docker compose up -d --force-recreate app"
 
-log_error() {
-    echo -e "${RED}[ERROR]${NC} $1"
-}
+echo "Waiting for migration-gated startup health..."
+ssh "$SERVER_HOST" \
+  "for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do status=\$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' proofpoint-app 2>/dev/null || true); [ \"\$status\" = healthy ] && exit 0; [ \"\$status\" = exited ] && break; sleep 5; done; docker logs --tail 200 proofpoint-app; exit 1"
 
-# Check if sshpass is installed
-check_dependencies() {
-    log_info "Checking dependencies..."
-    if ! command -v sshpass &> /dev/null; then
-        log_error "sshpass is not installed. Install it with:"
-        log_error "  macOS: brew install sshpass"
-        log_error "  Ubuntu/Debian: sudo apt-get install sshpass"
-        exit 1
-    fi
-    log_info "Dependencies OK ✓"
-}
-
-# Backup database before deployment
-backup_database() {
-    log_info "Creating database backup..."
-
-    local backup_file="/tmp/proofpoint_backup_$(date +%Y%m%d_%H%M%S).sql"
-
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "docker exec $DB_CONTAINER pg_dump -U proofpoint proofpoint > $backup_file"
-
-    log_info "Database backed up to: $backup_file on server"
-}
-
-# Deploy to server
-deploy_to_server() {
-    log_info "Deploying to server..."
-
-    # Stop the app container
-    log_info "Stopping application container..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && docker-compose stop app"
-
-    # Pull latest code
-    log_info "Pulling latest code..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && git pull origin main"
-
-    # Install dependencies
-    log_info "Installing dependencies..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && npm install"
-
-    # Generate Prisma Client
-    log_info "Generating Prisma Client..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && npm run db:generate"
-
-    # Apply any pending database migrations
-    log_info "Applying database migrations..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && npm run db:migrate:deploy"
-
-    # Build the application
-    log_info "Building application..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && npm run build"
-
-    # Restart the app container
-    log_info "Starting application container..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && docker-compose up -d app"
-
-    # Wait for app to be healthy
-    log_info "Waiting for application to start..."
-    sleep 10
-
-    # Check container status
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "docker ps --filter name=$APP_CONTAINER --format '{{.Status}}'"
-
-    log_info "Deployment completed successfully! ✓"
-}
-
-# Rollback function
-rollback() {
-    log_error "Deployment failed! Rolling back..."
-    sshpass -p 'root' ssh -o StrictHostKeyChecking=no "$SERVER_HOST" \
-        "cd $SERVER_DIR && git reset --hard HEAD@{1} && docker-compose restart app"
-    log_info "Rollback completed"
-}
-
-# Main deployment flow
-main() {
-    log_info "Starting ProofPoint Dashboard deployment..."
-    echo ""
-
-    check_dependencies
-    backup_database
-    deploy_to_server
-
-    echo ""
-    log_info "Deployment finished successfully! 🚀"
-    log_info "Application should be available at: http://172.16.0.189:3060"
-}
-
-# Run main function
-main
+echo "Deployment completed. Backup: ${BACKUP_FILE}"

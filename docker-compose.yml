@@ -3,7 +3,7 @@ services:
   # Next.js Application (Frontend + API)
   # ============================================
   app:
-    image: ghcr.io/mws-mad-labs/proofpoint:latest
+    image: ghcr.io/mws-mad-labs/proofpoint:${PROOFPOINT_IMAGE_TAG:-latest}
     # To build locally instead, comment out 'image' and uncomment:
     # build:
     #   context: .
@@ -46,6 +46,9 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-true}
       SMTP_USER: ${SMTP_USER}
       SMTP_PASSWORD: ${SMTP_PASSWORD}
+      # Schema migrations always run before server startup. Data seeding is opt-in.
+      PRISMA_AUTO_SEED: ${PRISMA_AUTO_SEED:-false}
+      PRISMA_AUTO_REPAIR_KNOWN_MIGRATIONS: ${PRISMA_AUTO_REPAIR_KNOWN_MIGRATIONS:-false}
     ports:
       - "3060:3000"
     healthcheck:

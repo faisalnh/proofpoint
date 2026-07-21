@@ -109,13 +109,14 @@ model Department {
 }
 
 model User {
-  id           String     @id @default(uuid())
-  email        String     @unique @db.Text
-  passwordHash String     @map("password_hash") @db.Text
-  emailVerified Boolean  @default(false) @map("email_verified")
-  status       UserStatus @default(active)
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @default(now()) @map("updated_at")
+  id             String     @id @default(uuid())
+  email          String     @unique @db.Text
+  passwordHash   String     @map("password_hash") @db.Text
+  emailVerified  Boolean    @default(false) @map("email_verified")
+  status         UserStatus @default(active)
+  nlsmartrackId  String?    @map("nlsmartrack_id") @db.Text
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @default(now()) @map("updated_at")
 
   profile           Profile?
   roles             UserRole[]
@@ -139,15 +140,16 @@ model User {
 }
 
 model Profile {
-  id           String    @id @default(uuid())
-  userId       String    @unique @map("user_id")
-  email        String    @db.Text
-  fullName     String?   @map("full_name") @db.Text
-  niy          String?   @db.Text
-  jobTitle     String?   @map("job_title") @db.Text
-  departmentId String?   @map("department_id")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @default(now()) @map("updated_at")
+  id              String    @id @default(uuid())
+  userId          String    @unique @map("user_id")
+  email           String    @db.Text
+  fullName        String?   @map("full_name") @db.Text
+  niy             String?   @db.Text
+  jobTitle        String?   @map("job_title") @db.Text
+  departmentId    String?   @map("department_id")
+  migrationSource String?   @map("migration_source") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @map("updated_at")
 
   user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   department  Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -221,6 +223,7 @@ model RubricIndicator {
   scoreMax         Int?     @map("score_max")
   scoreStep        Int?     @map("score_step")
   placeholderText  String?  @map("placeholder_text") @db.Text
+  isRequired       Boolean  @default(true) @map("is_required")
   createdAt        DateTime @default(now()) @map("created_at")
 
   section RubricSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
@@ -299,6 +302,7 @@ model Assessment {
   managerId           String?           @map("manager_id")
   directorId          String?           @map("director_id")
   templateId          String?           @map("template_id")
+  nlsmartrackId       String?           @map("nlsmartrack_id") @db.Text
   period              String            @db.Text
   status              AssessmentStatus
   staffScores         Json              @default("{}") @map("staff_scores")
@@ -440,15 +444,20 @@ model Observation {
   id             String            @id @default(uuid())
   staffId        String            @map("staffId")
   managerId      String?           @map("managerId")
-  rubricId       String            @map("rubricId")
+  rubricId       String            @map("template_id")
+  nlsmartrackId  String?           @map("nlsmartrack_id") @db.Text
   status         ObservationStatus @default(draft)
   type           String            @default("MANAGER") @db.Text
   title          String?           @db.Text
   description    String?           @db.Text
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
-  submittedAt    DateTime?         @map("submitted_at")
-  acknowledgedAt DateTime?         @map("acknowledged_at")
+  observationDate DateTime?         @map("observation_date")
+  dueAt           DateTime?         @map("due_at")
+  reopenedAt      DateTime?         @map("reopened_at")
+  submittedAt            DateTime? @map("submitted_at")
+  acknowledgedAt         DateTime? @map("acknowledged_at")
+  acknowledgementResponse String?  @map("acknowledgement_response") @db.Text
 
   staff   User           @relation("StaffObservations", fields: [staffId], references: [id], onDelete: Cascade)
   manager User?          @relation("ManagerObservations", fields: [managerId], references: [id], onDelete: SetNull)
@@ -460,6 +469,11 @@ model Observation {
   @@index([managerId])
   @@index([rubricId])
   @@index([status])
+  @@index([dueAt])
+  @@index([observationDate])
+  @@index([status, dueAt])
+  @@index([managerId, status, updatedAt])
+  @@index([staffId, status, updatedAt])
   @@map("observations")
 }
 
@@ -490,6 +504,7 @@ model ObservationUpdate {
   updatedById   String?  @map("updated_by_id")
   statusFrom    String?  @map("status_from") @db.Text
   statusTo      String   @map("status_to") @db.Text
+  eventType     String   @default("status_changed") @map("event_type") @db.Text
   notes         String?  @db.Text
   createdAt     DateTime @default(now()) @map("created_at")
 
@@ -518,6 +533,21 @@ model Notification {
   @@index([status])
   @@index([userId])
   @@map("notifications")
+}
+
+model MigrationLog {
+  id         Int      @id @default(autoincrement())
+  entityType String   @map("entity_type") @db.Text
+  sourceId   String   @map("source_id") @db.Text
+  targetId   String   @map("target_id") @db.Text
+  status     String   @default("success") @db.Text
+  notes      String?  @db.Text
+  migratedAt DateTime @default(now()) @map("migrated_at") @db.Timestamptz(6)
+
+  @@unique([entityType, sourceId], map: "migration_log_entity_source_key")
+  @@index([entityType], map: "migration_log_entity_type_idx")
+  @@index([status], map: "migration_log_status_idx")
+  @@map("migration_log")
 }
 
 model NotificationPreference {

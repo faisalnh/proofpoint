@@ -1,3 +1,4 @@
+-- Observation and referenced entity IDs are TEXT in the initial schema and Prisma model.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ObservationStatus') THEN
@@ -12,10 +13,10 @@ BEGIN
 END $$;
 
 CREATE TABLE IF NOT EXISTS "observations" (
-  "id" UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  "staffId" UUID NOT NULL,
-  "managerId" UUID,
-  "rubricId" UUID NOT NULL,
+  "id" TEXT NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  "staffId" TEXT NOT NULL,
+  "managerId" TEXT,
+  "rubricId" TEXT NOT NULL,
   "status" "ObservationStatus" NOT NULL DEFAULT 'draft',
   "type" TEXT NOT NULL DEFAULT 'MANAGER',
   "title" TEXT,
@@ -30,9 +31,9 @@ CREATE TABLE IF NOT EXISTS "observations" (
 );
 
 CREATE TABLE IF NOT EXISTS "observation_answers" (
-  "id" UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  "observation_id" UUID NOT NULL,
-  "indicator_id" UUID NOT NULL,
+  "id" TEXT NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  "observation_id" TEXT NOT NULL,
+  "indicator_id" TEXT NOT NULL,
   "score" INTEGER NOT NULL DEFAULT 0,
   "note" TEXT,
   "evidence" TEXT,
@@ -43,9 +44,9 @@ CREATE TABLE IF NOT EXISTS "observation_answers" (
 );
 
 CREATE TABLE IF NOT EXISTS "observation_updates" (
-  "id" UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  "observation_id" UUID NOT NULL,
-  "updated_by_id" UUID,
+  "id" TEXT NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  "observation_id" TEXT NOT NULL,
+  "updated_by_id" TEXT,
   "status_from" TEXT,
   "status_to" TEXT NOT NULL,
   "notes" TEXT,

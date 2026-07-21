@@ -1,5 +1,6 @@
 -- Migration: 20260520000000_milestone4_manager_observation_runtime
 -- Milestone 4: Manager creates observation, staff only acknowledges.
+-- users.id is TEXT in the canonical schema, so created_by_id must match it.
 -- Changes:
 --   1. Add workflow_definition_id to observations table (links to which workflow was used)
 --   2. Add work_definition_id index
@@ -24,7 +25,7 @@ CREATE INDEX IF NOT EXISTS "observations_workflow_definition_id_idx"
 
 -- 3. Ensure observations table has createdById so we can track who created (the manager).
 ALTER TABLE observations
-  ADD COLUMN IF NOT EXISTS created_by_id UUID
+  ADD COLUMN IF NOT EXISTS created_by_id TEXT
     REFERENCES users(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS "observations_created_by_id_idx"
