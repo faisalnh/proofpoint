@@ -100,7 +100,8 @@ const DEFAULT_WORKFLOW_NAME = "NLSmartrack Migrated Observation Workflow";
 const DEFAULT_PASSWORD =
   process.env.NLSMARTRACK_DEFAULT_PASSWORD ?? "NLS@2025!";
 
-let roleEnumType = '"AppRole"';
+let userRoleEnumType = '"AppRole"';
+let workflowActorRoleEnumType = '"AppRole"';
 
 type DbRow = Record<string, any>;
 
@@ -187,18 +188,32 @@ async function exec(
   await client.$executeRawUnsafe(sql, ...values);
 }
 
-async function detectRoleEnumType(client: PrismaClient): Promise<void> {
-  const roleColumn = await one<{ udt_name: string }>(
+async function detectRoleEnumTypes(client: PrismaClient): Promise<void> {
+  const roleColumns = await many<{
+    table_name: string;
+    column_name: string;
+    udt_name: string;
+  }>(
     client,
-    `SELECT udt_name
+    `SELECT table_name, column_name, udt_name
        FROM information_schema.columns
       WHERE table_schema = current_schema()
-        AND table_name = 'user_roles'
-        AND column_name = 'role'
-      LIMIT 1`,
+        AND (
+          (table_name IN ('user_roles', 'department_roles') AND column_name = 'role')
+          OR (table_name = 'workflow_steps' AND column_name = 'actor_role')
+        )`,
   );
 
-  roleEnumType = roleColumn?.udt_name === "app_role" ? "app_role" : '"AppRole"';
+  const enumTypeFor = (tableName: string, columnName: string): string => {
+    const udtName = roleColumns.find(
+      (column) =>
+        column.table_name === tableName && column.column_name === columnName,
+    )?.udt_name;
+    return udtName === "app_role" ? "app_role" : '"AppRole"';
+  };
+
+  userRoleEnumType = enumTypeFor("user_roles", "role");
+  workflowActorRoleEnumType = enumTypeFor("workflow_steps", "actor_role");
 }
 
 function loadSourceData(): SourceData | null {
@@ -333,7 +348,7 @@ async function ensureUser(
   await exec(
     client,
     `INSERT INTO user_roles (id, user_id, role)
-     VALUES ($1, $2, $3::${roleEnumType})
+     VALUES ($1, $2, $3::${userRoleEnumType})
      ON CONFLICT (user_id, role) DO NOTHING`,
     randomUUID(),
     dbUser!.id,
@@ -367,17 +382,29 @@ async function ensureWorkflow(client: PrismaClient): Promise<string> {
       DEFAULT_WORKFLOW_NAME,
     );
     if (!workflow) throw new Error("Failed to create NLSmartrack workflow.");
-
-    await exec(
-      client,
-      `INSERT INTO workflow_steps (id, workflow_id, step_order, actor_role, action_type, description)
-       VALUES ($1, $2, 1, 'manager'::${roleEnumType}, 'FILL_FORM', 'Manager fills migrated observation form'),
-              ($3, $2, 2, 'staff'::${roleEnumType}, 'ACKNOWLEDGE', 'Observed staff acknowledges migrated observation result')`,
-      randomUUID(),
-      workflow.id,
-      randomUUID(),
-    );
   }
+
+  await exec(
+    client,
+    `INSERT INTO workflow_steps (id, workflow_id, step_order, actor_role, action_type, description)
+     SELECT $1, $2, 1, 'manager'::${workflowActorRoleEnumType}, 'FILL_FORM', 'Manager fills migrated observation form'
+     WHERE NOT EXISTS (
+       SELECT 1 FROM workflow_steps WHERE workflow_id = $2 AND step_order = 1
+     )`,
+    randomUUID(),
+    workflow.id,
+  );
+  await exec(
+    client,
+    `INSERT INTO workflow_steps (id, workflow_id, step_order, actor_role, action_type, description)
+     SELECT $1, $2, 2, 'staff'::${workflowActorRoleEnumType}, 'ACKNOWLEDGE', 'Observed staff acknowledges migrated observation result'
+     WHERE NOT EXISTS (
+       SELECT 1 FROM workflow_steps WHERE workflow_id = $2 AND step_order = 2
+     )`,
+    randomUUID(),
+    workflow.id,
+  );
+
   return workflow.id;
 }
 
@@ -397,7 +424,7 @@ async function ensureDepartmentRole(
   const created = await one<{ id: string }>(
     client,
     `INSERT INTO department_roles (id, department_id, role, name, created_at, updated_at)
-     VALUES ($1, $2, $3::${roleEnumType}, $4, NOW(), NOW()) RETURNING id`,
+     VALUES ($1, $2, $3::${userRoleEnumType}, $4, NOW(), NOW()) RETURNING id`,
     randomUUID(),
     departmentId,
     role,
@@ -1126,7 +1153,7 @@ export async function seedNlsmartrack(client: PrismaClient): Promise<void> {
   if (!data) return;
 
   console.log("Seeding NLSmartrack migrated data...");
-  await detectRoleEnumType(client);
+  await detectRoleEnumTypes(client);
 
   const workflowId = await ensureWorkflow(client);
   const departmentMap = new Map<string, string>();
