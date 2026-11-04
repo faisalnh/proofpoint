@@ -69,8 +69,9 @@ export function AssessmentSection({
     });
   });
 
-  const progressPercentage = Math.round((completedKPIs / totalKPIs) * 100);
-  const isComplete = completedKPIs === totalKPIs;
+  const progressPercentage =
+    totalKPIs > 0 ? Math.round((completedKPIs / totalKPIs) * 100) : 0;
+  const isComplete = totalKPIs > 0 && completedKPIs === totalKPIs;
 
   return (
     <AccordionItem
